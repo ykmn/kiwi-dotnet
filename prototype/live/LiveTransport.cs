@@ -317,7 +317,7 @@ class LiveTransport
             string input = source == "screen" ? "-f gdigrab -framerate " + captureRate + " -draw_mouse 1 -i desktop" : "-re -f lavfi -i testsrc2=size=320x180:rate=" + captureRate;
             string filter = rate < 1 ? " -vf fps=" + fps + ":round=up -fps_mode passthrough" : "";
             string pattern = Path.Combine(queue, prefix + "%08d.open");
-            string arguments = "-hide_banner -loglevel error -y " + input + filter + " -map 0:v:0 -an -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 1 -flush_packets 1 -f segment -segment_time " + grid.ToString(CultureInfo.InvariantCulture) + " -segment_atclocktime 1 -reset_timestamps 1 -segment_format matroska -segment_format_options live=1:cluster_time_limit=1000:flush_packets=1 \"" + Path.GetFullPath(pattern) + "\"";
+            string arguments = "-hide_banner -loglevel error -y " + input + filter + " -map 0:v:0 -an -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 1 -flush_packets 1 -f segment -segment_time " + grid.ToString(CultureInfo.InvariantCulture) + " -segment_atclocktime 1 -segment_format matroska -segment_format_options live=1:cluster_time_limit=1000:flush_packets=1 \"" + Path.GetFullPath(pattern) + "\"";
             var info = new ProcessStartInfo(FfmpegPath(), arguments); info.UseShellExecute = false; info.RedirectStandardInput = true; info.CreateNoWindow = true;
             Console.WriteLine("START " + prefix + " " + DateTimeOffset.Now.ToString("o", CultureInfo.InvariantCulture));
             using (var process = Process.Start(info))

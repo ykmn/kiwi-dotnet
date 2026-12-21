@@ -20,7 +20,8 @@ with tempfile.TemporaryDirectory(prefix='kiwi-crash-') as name:
     try:
         wait(lambda: active.exists() and active.stat().st_size > 10000)
     finally:
-        ff.kill(); ff.wait(timeout=5)
+        subprocess.run(['taskkill', '/F', '/T', '/PID', str(ff.pid)], capture_output=True)
+        ff.wait(timeout=5)
     command('recover', queue)
     repaired = list(queue.glob('*.mkv'))
     assert len(repaired)==1 and (queue/(ident+'.done')).exists() and not active.exists()
