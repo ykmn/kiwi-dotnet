@@ -100,6 +100,24 @@ internal static class Program
             }
             catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
         }
+        if (args.Length > 0 && args[0] == "drain")
+        {
+            int drainPort;
+            if (args.Length != 3 || !Int32.TryParse(args[2], out drainPort) || drainPort < 1 || drainPort > 65535)
+            {
+                Console.Error.WriteLine("Usage: Kiwi.Client drain HOST PORT");
+                return 2;
+            }
+            string queue = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "buffer");
+            if (!Directory.Exists(queue)) return 0;
+            int pending = 0;
+            foreach (string file in Directory.GetFiles(queue, "*.mkv"))
+            {
+                try { Upload.Send(args[1], drainPort, file); File.Delete(file); }
+                catch (Exception ex) { pending++; Console.Error.WriteLine("PENDING " + file + " " + ex.Message); }
+            }
+            return pending == 0 ? 0 : 1;
+        }
         bool sync = args.Length > 0 && args[0] == "sync";
         int offset = sync ? 1 : 0;
         int port;
