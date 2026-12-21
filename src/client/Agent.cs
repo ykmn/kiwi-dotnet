@@ -4,14 +4,61 @@ using System.Threading;
 
 internal static class Agent
 {
+    private static string lastError = "none";
+    private static string lastSync = "never";
+
+    private static void WriteStatus(string baseDir, Settings settings, bool recordingActive)
+    {
+        string queue = Path.Combine(baseDir, "buffer");
+        long bytes = 0;
+        int files = 0;
+        double oldest = 0;
+        if (Directory.Exists(queue))
+        {
+            DateTime now = DateTime.UtcNow;
+            foreach (string path in Directory.GetFiles(queue, "*.mkv"))
+            {
+                FileInfo info = new FileInfo(path);
+                files++;
+                bytes += info.Length;
+                double age = (now - info.LastWriteTimeUtc).TotalSeconds;
+                if (oldest < age) oldest = age;
+            }
+        }
+        string content = "time: " + DateTimeOffset.Now.ToString("o", System.Globalization.CultureInfo.InvariantCulture) + "\n" +
+            "generation: " + settings.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" +
+            "recording_requested: " + (settings.Recording ? "1" : "0") + "\n" +
+            "recording_active: " + (recordingActive ? "1" : "0") + "\n" +
+            "queue_files: " + files.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" +
+            "queue_bytes: " + bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" +
+            "oldest_fragment_seconds: " + ((long)oldest).ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" +
+            "last_sync: " + lastSync + "\n" +
+            "last_error: " + lastError + "\n";
+        string full = Path.Combine(baseDir, "status.txt");
+        string temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.WriteAllText(temp, content);
+        if (File.Exists(full)) File.Replace(temp, full, null);
+        else File.Move(temp, full);
+    }
+
+    private static void Log(string baseDir, string message)
+    {
+        string dir = Path.Combine(baseDir, "log");
+        Directory.CreateDirectory(dir);
+        string line = DateTimeOffset.Now.ToString("o", System.Globalization.CultureInfo.InvariantCulture) + " " + message + "\n";
+        File.AppendAllText(Path.Combine(dir, DateTime.Now.ToString("yyyy-MM-dd") + ".log"), line);
+    }
+
     public static void Run(string host, int port, bool screen)
     {
-        string cachePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.txt");
+        string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        string cachePath = Path.Combine(baseDir, "settings.txt");
         Settings settings = Program.Load(cachePath);
         if (settings == null) throw new IOException("No valid cached settings");
-        string queue = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "buffer");
+        string queue = Path.Combine(baseDir, "buffer");
         Directory.CreateDirectory(queue);
         Recorder.Recover();
+        WriteStatus(baseDir, settings, false);
         var stopping = new ManualResetEventSlim(false);
         var uploadStop = new ManualResetEventSlim(false);
         Console.CancelKeyPress += delegate(object sender, ConsoleCancelEventArgs e) { e.Cancel = true; stopping.Set(); };
@@ -19,7 +66,11 @@ internal static class Agent
         {
             while (!uploadStop.Wait(1500))
                 try { Recorder.UploadPending(host, port, queue); }
-                catch (Exception ex) { Console.Error.WriteLine("UPLOAD " + ex.Message); }
+                catch (Exception ex)
+                {
+                    lastError = ex.Message;
+                    Console.Error.WriteLine("UPLOAD " + ex.Message);
+                }
         });
         uploader.IsBackground = true;
         uploader.Start();
@@ -36,19 +87,32 @@ internal static class Agent
                     {
                         settings = received;
                         Program.Save(cachePath, received);
+                        lastSync = "OK";
                         Console.WriteLine("SYNCED " + received.Wire);
+                        Log(baseDir, "SYNCED " + received.Wire);
                     }
+                    else lastSync = "OK";
                 }
-                catch (Exception ex) { Console.Error.WriteLine("OFFLINE " + ex.Message); }
+                catch (Exception ex)
+                {
+                    lastSync = "OFFLINE";
+                    Console.Error.WriteLine("OFFLINE " + ex.Message);
+                }
                 if (settings.Recording)
                 {
                     if (recorder == null || !recorder.IsAlive)
                     {
+                        lastError = "none";
                         Settings snapshot = settings;
                         recorder = new Thread(delegate()
                         {
                             try { Recorder.RecordUnbounded(snapshot, screen); }
-                            catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); }
+                            catch (Exception ex)
+                            {
+                                lastError = ex.Message;
+                                Console.Error.WriteLine("ERROR " + ex.Message);
+                                Log(baseDir, "ERROR " + ex.Message);
+                            }
                         });
                         recorder.IsBackground = true;
                         recorder.Start();
@@ -59,6 +123,7 @@ internal static class Agent
                     Recorder.StopRecording();
                     recorder.Join(30000);
                 }
+                WriteStatus(baseDir, settings, recorder != null && recorder.IsAlive);
             }
             if (recorder != null && recorder.IsAlive)
             {
@@ -69,7 +134,10 @@ internal static class Agent
         finally
         {
             uploadStop.Set();
+            try { Recorder.UploadPending(host, port, queue); }
+            catch (Exception ex) { Console.Error.WriteLine("UPLOAD " + ex.Message); }
             uploader.Join(20000);
+            WriteStatus(baseDir, settings, false);
         }
     }
 }
