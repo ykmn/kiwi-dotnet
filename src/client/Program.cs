@@ -85,6 +85,21 @@ internal static class Program
             }
             catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
         }
+        if (args.Length > 0 && (args[0] == "record-synthetic-segments" || args[0] == "record-screen-segments"))
+        {
+            int seconds;
+            if (args.Length != 2 || !Int32.TryParse(args[1], out seconds))
+            {
+                Console.Error.WriteLine("Usage: Kiwi.Client record-synthetic-segments|record-screen-segments SECONDS");
+                return 2;
+            }
+            try
+            {
+                Recorder.RecordSegments(Load(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.txt")), seconds, args[0] == "record-screen-segments");
+                return 0;
+            }
+            catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
+        }
         bool sync = args.Length > 0 && args[0] == "sync";
         int offset = sync ? 1 : 0;
         int port;

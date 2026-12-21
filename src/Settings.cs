@@ -7,6 +7,7 @@ internal sealed class Settings
     public string Wire;
     public decimal Fps;
     public long Bitrate;
+    public int FragmentSeconds;
     public bool Recording;
 
     public static bool TryParse(string line, out Settings settings)
@@ -27,6 +28,7 @@ internal sealed class Settings
         settings.Generation = generation;
         settings.Fps = fps;
         settings.Bitrate = bitrate;
+        settings.FragmentSeconds = seconds;
         settings.Recording = fields[6] == "1";
         settings.Wire = String.Format(CultureInfo.InvariantCulture, "KIWI/1 SETTINGS {0} {1} {2} {3} {4}", generation, fps.ToString("G29", CultureInfo.InvariantCulture), bitrate, seconds, fields[6]);
         return true;
