@@ -41,6 +41,29 @@ internal static class Agent
         else File.Move(temp, full);
     }
 
+    private static void EnforceLimit(string baseDir, string queue)
+    {
+        string limitPath = Path.Combine(baseDir, "buffer-limit.txt");
+        long limit;
+        try { limit = Int64.Parse(File.ReadAllText(limitPath).Trim(), System.Globalization.CultureInfo.InvariantCulture); }
+        catch (Exception) { return; }
+        if (limit < 1) return;
+        var files = new System.Collections.Generic.List<string>(Directory.GetFiles(queue, "*.mkv"));
+        long bytes = 0;
+        foreach (string path in files) bytes += new FileInfo(path).Length;
+        files.Sort(delegate(string a, string b) { return new FileInfo(a).LastWriteTimeUtc.CompareTo(new FileInfo(b).LastWriteTimeUtc); });
+        while (bytes > limit && files.Count > 0)
+        {
+            string path = files[0];
+            files.RemoveAt(0);
+            long length = new FileInfo(path).Length;
+            File.Delete(path);
+            bytes -= length;
+            Console.Error.WriteLine("DROPPED " + path);
+            Log(baseDir, "DROPPED " + Path.GetFileName(path));
+        }
+    }
+
     private static void Log(string baseDir, string message)
     {
         string dir = Path.Combine(baseDir, "log");
@@ -65,7 +88,7 @@ internal static class Agent
         var uploader = new Thread(delegate()
         {
             while (!uploadStop.Wait(1500))
-                try { Recorder.UploadPending(host, port, queue); }
+                try { Recorder.UploadPending(host, port, queue); EnforceLimit(baseDir, queue); }
                 catch (Exception ex)
                 {
                     lastError = ex.Message;
@@ -134,7 +157,7 @@ internal static class Agent
         finally
         {
             uploadStop.Set();
-            try { Recorder.UploadPending(host, port, queue); }
+            try { Recorder.UploadPending(host, port, queue); EnforceLimit(baseDir, queue); }
             catch (Exception ex) { Console.Error.WriteLine("UPLOAD " + ex.Message); }
             uploader.Join(20000);
             WriteStatus(baseDir, settings, false);
