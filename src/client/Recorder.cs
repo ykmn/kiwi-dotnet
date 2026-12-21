@@ -109,7 +109,7 @@ internal static class Recorder
         string bufferSize = (settings.Bitrate * 2).ToString(CultureInfo.InvariantCulture);
         string frames = Decimal.Ceiling(settings.Fps * seconds).ToString(CultureInfo.InvariantCulture);
         string source = screen ? "-f gdigrab -framerate " + (settings.Fps < 1 ? "5" : fps) + " -draw_mouse 1 -i desktop" :
-            "-f lavfi -i testsrc2=size=320x180:rate=" + fps;
+            (host != null ? "-re " : "") + "-f lavfi -i testsrc2=size=320x180:rate=" + fps;
         string filter = screen && settings.Fps < 1 ? " -vf fps=" + fps + ":round=up -fps_mode passthrough" : "";
         string arguments = "-hide_banner -loglevel error -nostdin -y " + source + filter +
             " -frames:v " + frames +
