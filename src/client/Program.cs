@@ -116,6 +116,16 @@ internal static class Program
             }
             catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
         }
+        if (args.Length > 0 && args[0] == "recover")
+        {
+            if (args.Length != 1)
+            {
+                Console.Error.WriteLine("Usage: Kiwi.Client recover");
+                return 2;
+            }
+            try { Recorder.Recover(); return 0; }
+            catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
+        }
         if (args.Length > 0 && args[0] == "drain")
         {
             int drainPort;

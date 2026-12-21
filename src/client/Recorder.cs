@@ -49,6 +49,46 @@ internal static class Recorder
         Record(settings, seconds, screen, host, port);
     }
 
+    public static void Recover()
+    {
+        string app = AppDomain.CurrentDomain.BaseDirectory;
+        string ffmpeg = Path.Combine(app, "tools", "ffmpeg.exe");
+        if (!File.Exists(ffmpeg)) throw new IOException("Local tools\\ffmpeg.exe is missing");
+        string queue = Path.Combine(app, "buffer");
+        if (!Directory.Exists(queue)) return;
+        foreach (string original in Directory.GetFiles(queue, "*.raw"))
+        {
+            try { using (new FileStream(original, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
+            catch (IOException) { continue; }
+            string id = Path.GetFileNameWithoutExtension(original);
+            string done = Path.Combine(queue, id + ".done");
+            if (File.Exists(done)) continue;
+            string repair = original + ".repair";
+            if (File.Exists(repair)) File.Delete(repair);
+            string arguments = "-hide_banner -loglevel error -y -i \"" + Path.GetFullPath(original) +
+                "\" -map 0:v:0 -c copy -f matroska \"" + Path.GetFullPath(repair) + "\"";
+            var info = new ProcessStartInfo(ffmpeg, arguments);
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+            int exit = 1;
+            for (int attempt = 0; attempt < 5 && exit != 0; attempt++)
+            {
+                if (attempt > 0) System.Threading.Thread.Sleep(400);
+                using (var process = Process.Start(info))
+                {
+                    process.WaitForExit();
+                    exit = process.ExitCode;
+                }
+            }
+            if (exit != 0) throw new IOException("Cannot recover " + original);
+            if (!File.Exists(repair) || new FileInfo(repair).Length == 0) throw new IOException("Empty recovery: " + original);
+            string final = Path.Combine(queue, id.Substring(0, id.Length - 7) + "-" + Guid.NewGuid().ToString("N") + ".mkv");
+            File.Move(original, done);
+            File.Move(repair, final);
+            Console.WriteLine("RECOVERED " + final);
+        }
+    }
+
     private static string CurrentRaw(string queue, string prefix)
     {
         string current = null;
@@ -102,6 +142,7 @@ internal static class Recorder
         if (!File.Exists(ffmpeg)) throw new IOException("Local tools\\ffmpeg.exe is missing");
         string queue = Path.Combine(app, "buffer");
         Directory.CreateDirectory(queue);
+        Recover();
         string prefix = (screen ? "screen-" : "synthetic-") + Guid.NewGuid().ToString("N").Substring(0, 24) + "-";
         string pattern = Path.Combine(queue, prefix + "%06d.raw");
         string fps = settings.Fps.ToString("G29", CultureInfo.InvariantCulture);
@@ -113,7 +154,7 @@ internal static class Recorder
         string filter = screen && settings.Fps < 1 ? " -vf fps=" + fps + ":round=up -fps_mode passthrough" : "";
         string arguments = "-hide_banner -loglevel error -nostdin -y " + source + filter +
             " -frames:v " + frames +
-            " -an -c:v libx264 -preset ultrafast -pix_fmt yuv420p -b:v " + bitrate + " -maxrate " + bitrate +
+            " -an -c:v libx264 -preset ultrafast" + (host != null ? " -tune zerolatency" : "") + " -pix_fmt yuv420p -b:v " + bitrate + " -maxrate " + bitrate +
             " -bufsize " + bufferSize +
             " -g 1 -flush_packets 1 -f segment -segment_time " + grid.ToString(CultureInfo.InvariantCulture) +
             " -segment_format matroska -segment_format_options live=1:cluster_time_limit=1000:flush_packets=1 \"" + pattern + "\"";
