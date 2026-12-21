@@ -5,7 +5,7 @@ using System.Text;
 
 internal static class Program
 {
-    private static string Exchange(string host, int port, string command)
+    public static string Exchange(string host, int port, string command)
     {
         using (var client = new TcpClient())
         {
@@ -30,7 +30,7 @@ internal static class Program
         }
     }
 
-    private static Settings Load(string path)
+    public static Settings Load(string path)
     {
         Settings settings;
         if (!File.Exists(path) || new FileInfo(path).Length > 202 ||
@@ -38,7 +38,7 @@ internal static class Program
         return settings;
     }
 
-    private static void Save(string path, Settings settings)
+    public static void Save(string path, Settings settings)
     {
         string full = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(full));
@@ -114,6 +114,18 @@ internal static class Program
                 Recorder.RecordLive(Load(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.txt")), seconds, args[0] == "record-screen-live", args[2], livePort);
                 return 0;
             }
+            catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
+        }
+        if (args.Length > 0 && args[0] == "agent")
+        {
+            int agentPort;
+            if (args.Length != 4 || (args[3] != "synthetic" && args[3] != "screen") ||
+                !Int32.TryParse(args[2], out agentPort) || agentPort < 1 || agentPort > 65535)
+            {
+                Console.Error.WriteLine("Usage: Kiwi.Client agent HOST PORT synthetic|screen");
+                return 2;
+            }
+            try { Agent.Run(args[1], agentPort, args[3] == "screen"); return 0; }
             catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
         }
         if (args.Length > 0 && args[0] == "recover")

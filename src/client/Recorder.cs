@@ -49,6 +49,16 @@ internal static class Recorder
         Record(settings, seconds, screen, host, port);
     }
 
+    public static void RecordUnbounded(Settings settings, bool screen)
+    {
+        Record(settings, 0, screen, null, 0);
+    }
+
+    public static void UploadPending(string host, int port, string queue)
+    {
+        TransferPending(host, port, queue);
+    }
+
     public static void Recover()
     {
         string app = AppDomain.CurrentDomain.BaseDirectory;
@@ -86,6 +96,22 @@ internal static class Recorder
             File.Move(original, done);
             File.Move(repair, final);
             Console.WriteLine("RECOVERED " + final);
+        }
+    }
+
+    private static readonly object ProcessLock = new object();
+    private static Process CurrentProcess;
+
+    public static void StopRecording()
+    {
+        lock (ProcessLock)
+        {
+            if (CurrentProcess != null && !CurrentProcess.HasExited)
+            {
+                try { CurrentProcess.StandardInput.WriteLine("q"); CurrentProcess.StandardInput.Flush(); }
+                catch (IOException) { }
+                catch (InvalidOperationException) { }
+            }
         }
     }
 
@@ -133,7 +159,7 @@ internal static class Recorder
     {
         if (settings == null) throw new IOException("No valid cached settings");
         if (!settings.Recording) throw new IOException("Recording disabled in settings");
-        if (seconds < 1 || seconds > 3600) throw new IOException("Duration must be between 1 and 3600 seconds");
+        if (seconds < 0 || seconds > 3600) throw new IOException("Duration must be between 0 and 3600 seconds");
         if (host != null && (port < 1 || port > 65535)) throw new IOException("Invalid server port");
         int grid = settings.FragmentSeconds;
         if (grid < 1 || grid > 86400 || 86400 % grid != 0) throw new IOException("Invalid fragment duration in settings");
@@ -150,11 +176,11 @@ internal static class Recorder
         string bufferSize = (settings.Bitrate * 2).ToString(CultureInfo.InvariantCulture);
         string frames = Decimal.Ceiling(settings.Fps * seconds).ToString(CultureInfo.InvariantCulture);
         string source = screen ? "-f gdigrab -framerate " + (settings.Fps < 1 ? "5" : fps) + " -draw_mouse 1 -i desktop" :
-            (host != null ? "-re " : "") + "-f lavfi -i testsrc2=size=320x180:rate=" + fps;
+            (seconds == 0 || host != null ? "-re " : "") + "-f lavfi -i testsrc2=size=320x180:rate=" + fps;
         string filter = screen && settings.Fps < 1 ? " -vf fps=" + fps + ":round=up -fps_mode passthrough" : "";
-        string arguments = "-hide_banner -loglevel error -nostdin -y " + source + filter +
-            " -frames:v " + frames +
-            " -an -c:v libx264 -preset ultrafast" + (host != null ? " -tune zerolatency" : "") + " -pix_fmt yuv420p -b:v " + bitrate + " -maxrate " + bitrate +
+        string arguments = "-hide_banner -loglevel error " + (seconds == 0 ? "" : "-nostdin ") + "-y " + source + filter +
+            (seconds == 0 ? "" : " -frames:v " + frames) +
+            " -an -c:v libx264 -preset ultrafast" + (seconds == 0 || host != null ? " -tune zerolatency" : "") + " -pix_fmt yuv420p -b:v " + bitrate + " -maxrate " + bitrate +
             " -bufsize " + bufferSize +
             " -g 1 -flush_packets 1 -f segment -segment_time " + grid.ToString(CultureInfo.InvariantCulture) +
             " -segment_format matroska -segment_format_options live=1:cluster_time_limit=1000:flush_packets=1 \"" + pattern + "\"";
@@ -162,6 +188,7 @@ internal static class Recorder
         info.UseShellExecute = false;
         info.CreateNoWindow = true;
         info.WorkingDirectory = Path.Combine(app, "tools");
+        if (seconds == 0) info.RedirectStandardInput = true;
         var producing = new System.Threading.ManualResetEventSlim(false);
         System.Threading.Thread worker = null;
         if (host != null)
@@ -174,8 +201,10 @@ internal static class Recorder
         {
             using (var process = Process.Start(info))
             {
+                lock (ProcessLock) { CurrentProcess = process; }
                 while (!process.WaitForExit(500))
                     PublishClosed(queue, prefix);
+                lock (ProcessLock) { CurrentProcess = null; }
                 if (process.ExitCode != 0) throw new IOException("FFmpeg exited " + process.ExitCode + "; unfinished files kept in " + queue);
             }
             PublishClosed(queue, prefix);
