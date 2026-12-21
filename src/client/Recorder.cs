@@ -41,9 +41,60 @@ internal static class Recorder
 
     public static void RecordSegments(Settings settings, int seconds, bool screen)
     {
+        Record(settings, seconds, screen, null, 0);
+    }
+
+    public static void RecordLive(Settings settings, int seconds, bool screen, string host, int port)
+    {
+        Record(settings, seconds, screen, host, port);
+    }
+
+    private static string CurrentRaw(string queue, string prefix)
+    {
+        string current = null;
+        foreach (string path in Directory.GetFiles(queue, prefix + "*.raw"))
+            if (current == null || StringComparer.Ordinal.Compare(path, current) > 0) current = path;
+        return current;
+    }
+
+    private static void PublishClosed(string queue, string prefix)
+    {
+        string current = CurrentRaw(queue, prefix);
+        foreach (string path in Directory.GetFiles(queue, prefix + "*.raw"))
+        {
+            if (String.Equals(path, current, StringComparison.Ordinal)) continue;
+            string final = Path.Combine(queue, prefix + Guid.NewGuid().ToString("N") + ".mkv");
+            try { File.Move(path, final); }
+            catch (IOException) { continue; }
+            catch (UnauthorizedAccessException) { continue; }
+            Console.WriteLine("CLOSED " + final);
+        }
+    }
+
+    private static void TransferPending(string host, int port, string queue)
+    {
+        string[] pending = Directory.GetFiles(queue, "*.mkv");
+        Array.Sort(pending, StringComparer.Ordinal);
+        foreach (string file in pending)
+        {
+            try { Upload.Send(host, port, file); File.Delete(file); }
+            catch (Exception ex) { Console.Error.WriteLine("PENDING " + file + " " + ex.Message); }
+        }
+    }
+
+    private static void TransferWorker(string host, int port, string queue, System.Threading.ManualResetEventSlim producing)
+    {
+        while (!producing.Wait(1500))
+            TransferPending(host, port, queue);
+        TransferPending(host, port, queue);
+    }
+
+    private static void Record(Settings settings, int seconds, bool screen, string host, int port)
+    {
         if (settings == null) throw new IOException("No valid cached settings");
         if (!settings.Recording) throw new IOException("Recording disabled in settings");
         if (seconds < 1 || seconds > 3600) throw new IOException("Duration must be between 1 and 3600 seconds");
+        if (host != null && (port < 1 || port > 65535)) throw new IOException("Invalid server port");
         int grid = settings.FragmentSeconds;
         if (grid < 1 || grid > 86400 || 86400 % grid != 0) throw new IOException("Invalid fragment duration in settings");
         string app = AppDomain.CurrentDomain.BaseDirectory;
@@ -70,19 +121,40 @@ internal static class Recorder
         info.UseShellExecute = false;
         info.CreateNoWindow = true;
         info.WorkingDirectory = Path.Combine(app, "tools");
-        using (var process = Process.Start(info))
+        var producing = new System.Threading.ManualResetEventSlim(false);
+        System.Threading.Thread worker = null;
+        if (host != null)
         {
-            process.WaitForExit();
-            if (process.ExitCode != 0) throw new IOException("FFmpeg exited " + process.ExitCode + "; unfinished files kept in " + queue);
+            worker = new System.Threading.Thread(delegate() { TransferWorker(host, port, queue, producing); });
+            worker.IsBackground = true;
+            worker.Start();
         }
-        string[] raw = Directory.GetFiles(queue, prefix + "*.raw");
-        if (raw.Length == 0) throw new IOException("FFmpeg produced no fragments");
-        Array.Sort(raw, StringComparer.Ordinal);
-        foreach (string path in raw)
+        try
         {
-            string final = Path.Combine(queue, prefix + Guid.NewGuid().ToString("N") + ".mkv");
-            File.Move(path, final);
-            Console.WriteLine("CLOSED " + final);
+            using (var process = Process.Start(info))
+            {
+                while (!process.WaitForExit(500))
+                    PublishClosed(queue, prefix);
+                if (process.ExitCode != 0) throw new IOException("FFmpeg exited " + process.ExitCode + "; unfinished files kept in " + queue);
+            }
+            PublishClosed(queue, prefix);
+            string[] raw = Directory.GetFiles(queue, prefix + "*.raw");
+            if (raw.Length == 0 && host == null) throw new IOException("FFmpeg produced no fragments");
+            Array.Sort(raw, StringComparer.Ordinal);
+            foreach (string path in raw)
+            {
+                string final = Path.Combine(queue, prefix + Guid.NewGuid().ToString("N") + ".mkv");
+                File.Move(path, final);
+                Console.WriteLine("CLOSED " + final);
+            }
+        }
+        finally
+        {
+            if (worker != null)
+            {
+                producing.Set();
+                worker.Join(20000);
+            }
         }
     }
 }

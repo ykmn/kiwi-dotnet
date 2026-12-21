@@ -100,6 +100,22 @@ internal static class Program
             }
             catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
         }
+        if (args.Length > 0 && (args[0] == "record-synthetic-live" || args[0] == "record-screen-live"))
+        {
+            int seconds, livePort;
+            if (args.Length != 4 || !Int32.TryParse(args[1], out seconds) ||
+                !Int32.TryParse(args[3], out livePort) || livePort < 1 || livePort > 65535)
+            {
+                Console.Error.WriteLine("Usage: Kiwi.Client record-synthetic-live|record-screen-live SECONDS HOST PORT");
+                return 2;
+            }
+            try
+            {
+                Recorder.RecordLive(Load(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.txt")), seconds, args[0] == "record-screen-live", args[2], livePort);
+                return 0;
+            }
+            catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
+        }
         if (args.Length > 0 && args[0] == "drain")
         {
             int drainPort;
