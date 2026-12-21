@@ -1,0 +1,9 @@
+prototype/output/
+prototype/output2012r2/
+prototype/transport/Transport.exe
+prototype/live/LiveTransport.exe
+src/**/bin/
+src/**/obj/
+src/client/Kiwi.Client.exe
+__pycache__/
+*.pyc

@@ -1,0 +1,58 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+
+if ((args.Length < 2 || args.Length > 4) || !IPAddress.TryParse(args[0], out var address) ||
+    !int.TryParse(args[1], out var port) || port < 1 || port > 65535)
+{
+    Console.Error.WriteLine("Usage: Kiwi.Server IP PORT [SETTINGS_DIR [RECORDINGS_DIR]]");
+    return 2;
+}
+
+var listener = new TcpListener(address, port);
+var settingsDir = Path.GetFullPath(args.Length >= 3 ? args[2] : Path.Combine(AppContext.BaseDirectory, "settings"));
+var recordingsDir = Path.GetFullPath(args.Length == 4 ? args[3] : Path.Combine(AppContext.BaseDirectory, "recordings"));
+listener.Start();
+Console.WriteLine("LISTENING " + listener.LocalEndpoint);
+while (true)
+{
+    using var client = listener.AcceptTcpClient();
+    client.ReceiveTimeout = 30000;
+    client.SendTimeout = 30000;
+    try
+    {
+        using var stream = client.GetStream();
+        var buffer = new List<byte>();
+        int value = -1;
+        while (buffer.Count < 256 && (value = stream.ReadByte()) != -1 && value != '\n')
+            buffer.Add((byte)value);
+        var line = Encoding.ASCII.GetString(buffer.ToArray()).TrimEnd('\r');
+        var parts = line.Split(' ');
+        if (value == '\n' && parts.Length > 1 && parts[0] == "KIWI/1" && parts[1] == "PUT")
+        {
+            if (!ServerUpload.Handle(parts, stream, recordingsDir))
+                stream.Write(Encoding.ASCII.GetBytes("KIWI/1 ERROR\n"));
+            continue;
+        }
+        bool valid = value == '\n' && buffer.Count < 256 && parts.Length == 3 && parts[0] == "KIWI/1" &&
+            (parts[1] == "HELLO" || parts[1] == "GET") && parts[2].Length is > 0 and <= 63 &&
+            parts[2].All(c => char.IsAsciiLetterOrDigit(c) || c == '-' || c == '_');
+        string reply = valid && parts[1] == "HELLO" ? "KIWI/1 OK" : "KIWI/1 ERROR";
+        if (valid && parts[1] == "GET")
+        {
+            var path = Path.Combine(settingsDir, parts[2] + ".txt");
+            try
+            {
+                if (new FileInfo(path).Length <= 202 && Settings.TryParse(File.ReadAllText(path).TrimEnd('\r', '\n'), out var settings))
+                    reply = settings.Wire;
+            }
+            catch (IOException ex) { Console.Error.WriteLine("SETTINGS " + ex.Message); }
+            catch (UnauthorizedAccessException ex) { Console.Error.WriteLine("SETTINGS " + ex.Message); }
+        }
+        var response = Encoding.ASCII.GetBytes(reply + "\n");
+        stream.Write(response);
+        if (valid) Console.WriteLine("CONNECTED " + parts[2]);
+    }
+    catch (IOException ex) { Console.Error.WriteLine("CONNECTION " + ex.Message); }
+    catch (UnauthorizedAccessException ex) { Console.Error.WriteLine("CONNECTION " + ex.Message); }
+}
