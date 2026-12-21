@@ -42,6 +42,11 @@ with tempfile.TemporaryDirectory(prefix='kiwi-buflimit-') as name:
         total = sum(sizes)
         assert total <= 100000 + (max(sizes) if sizes else 0), (total, sizes)
         assert not list((app / 'buffer').glob('*.done'))
+        wait_for(lambda: int(dict(line.split(': ', 1) for line in (app / 'status.txt').read_text(encoding='ascii').splitlines()).get('dropped_fragments', '0')) > 0,
+                 30, 'dropped_fragments not updated')
+        lines = (app / 'status.txt').read_text(encoding='ascii').splitlines()
+        fields = dict(line.split(': ', 1) for line in lines)
+        assert int(fields['dropped_fragments']) > 0, fields
     finally:
         if agent.poll() is None:
             subprocess.run(['taskkill', '/F', '/T', '/PID', str(agent.pid)], capture_output=True)

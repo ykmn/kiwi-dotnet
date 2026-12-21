@@ -6,6 +6,7 @@ internal static class Agent
 {
     private static string lastError = "none";
     private static string lastSync = "never";
+    private static long droppedFragments;
 
     private static void WriteStatus(string baseDir, Settings settings, bool recordingActive)
     {
@@ -33,7 +34,8 @@ internal static class Agent
             "queue_bytes: " + bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" +
             "oldest_fragment_seconds: " + ((long)oldest).ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" +
             "last_sync: " + lastSync + "\n" +
-            "last_error: " + lastError + "\n";
+            "last_error: " + lastError + "\n" +
+            "dropped_fragments: " + droppedFragments.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n";
         string full = Path.Combine(baseDir, "status.txt");
         string temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
         File.WriteAllText(temp, content);
@@ -59,6 +61,7 @@ internal static class Agent
             long length = new FileInfo(path).Length;
             File.Delete(path);
             bytes -= length;
+            droppedFragments++;
             Console.Error.WriteLine("DROPPED " + path);
             Log(baseDir, "DROPPED " + Path.GetFileName(path));
         }
