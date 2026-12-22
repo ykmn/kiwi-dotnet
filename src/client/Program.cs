@@ -67,6 +67,13 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        Console.OutputEncoding = new UTF8Encoding(false);
+        if (args.Length == 1 && args[0] == "--version")
+        {
+            object[] attributes = System.Reflection.Assembly.GetExecutingAssembly().GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false);
+            Console.WriteLine(attributes.Length == 0 ? "unknown" : ((System.Reflection.AssemblyInformationalVersionAttribute)attributes[0]).InformationalVersion);
+            return 0;
+        }
         if (args.Length > 0 && args[0] == "send")
         {
             int sendPort;

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using Microsoft.Win32;
 
 namespace Kiwi.Server.UI;
@@ -16,28 +17,29 @@ internal sealed class StoragePanel : UserControl
     private readonly Button clean = new() { Content = "Очистить сейчас", Margin = new Thickness(8, 0, 0, 0) };
     private readonly CheckBox automatic = new() { Content = "Автоматическая очистка на сервере", Margin = new Thickness(0, 8, 0, 0) };
 
-    public StoragePanel(string settingsDirectory)
+    public StoragePanel(string settingsDirectory, TextBox storagePathSource, FrameworkElement serverFields)
     {
         this.settingsDirectory = settingsDirectory;
+        path.SetBinding(TextBox.TextProperty, new Binding(nameof(TextBox.Text)) { Source = storagePathSource, Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
+        path.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = serverFields });
         var panel = new StackPanel { Margin = new Thickness(24) };
         Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         panel.Children.Add(new TextBlock { Text = "Хранилище", FontSize = 26, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 16) });
         panel.Children.Add(new TextBlock { Text = "Папка записей сервера", FontWeight = FontWeights.SemiBold });
         var row = new DockPanel { Margin = new Thickness(0, 6, 0, 12) };
         var browse = new Button { Content = "Обзор…", Margin = new Thickness(8, 0, 0, 0) };
+        browse.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = serverFields });
         DockPanel.SetDock(browse, Dock.Right); row.Children.Add(browse); row.Children.Add(path); panel.Children.Add(row);
-        browse.Click += (_, _) => { var dialog = new OpenFolderDialog { Title = "Выберите папку записей сервера" }; if (dialog.ShowDialog(Window.GetWindow(this)) == true) path.Text = dialog.FolderName; };
+        browse.Click += (_, _) => { var dialog = new OpenFolderDialog { Title = "Выберите папку записей сервера" }; if (dialog.ShowDialog(Window.GetWindow(this)) == true) { path.Text = dialog.FolderName; SaveStoragePath(); } };
         path.LostKeyboardFocus += (_, _) =>
         {
             if (String.IsNullOrWhiteSpace(path.Text)) return;
-            try { result.Text = "Папка доступна: " + StoragePath(); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-            { result.Text = "Папка записей недоступна: " + ex.Message; }
+            SaveStoragePath();
         };
         panel.Children.Add(new TextBlock { Text = "Срок хранения, дней (включая сегодня)" });
         panel.Children.Add(days);
         panel.Children.Add(automatic);
-        panel.Children.Add(new TextBlock { Text = "Сервер очищает свою папку записей при запуске и затем каждый час. Указанная выше папка используется только для оценки и ручной очистки.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
+        panel.Children.Add(new TextBlock { Text = "Эта папка используется сервером для записи, оценки и очистки. Чтобы изменить её, остановите сервер. Сервер, запущенный вне интерфейса, использует путь, указанный при его запуске.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         var estimate = new Button { Content = "Оценить" }; actions.Children.Add(estimate); actions.Children.Add(clean);
         var save = new Button { Content = "Сохранить расписание", Margin = new Thickness(8, 0, 0, 0) }; actions.Children.Add(save); panel.Children.Add(actions);
@@ -55,6 +57,18 @@ internal sealed class StoragePanel : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         { result.Text = "Не удалось прочитать расписание: " + ex.Message; }
+    }
+
+    private void SaveStoragePath()
+    {
+        try
+        {
+            string storage = StoragePath();
+            ServerController.SaveStoragePath(settingsDirectory, storage);
+            result.Text = "Папка хранилища сохранена: " + storage;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { result.Text = "Не удалось сохранить папку хранилища: " + ex.Message; }
     }
 
     private void SavePolicy()

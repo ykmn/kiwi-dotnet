@@ -9,7 +9,7 @@ if (Test-Path -LiteralPath $manifest) { throw 'Manifest already exists; use a fr
 $certificate = Get-ChildItem Cert:\CurrentUser\My, Cert:\LocalMachine\My | Where-Object { $_.Thumbprint -eq $CertificateThumbprint -and $_.HasPrivateKey } | Select-Object -First 1
 if (!$certificate) { throw 'Signing certificate with private key not found.' }
 $lines = @('# Kiwi signed package manifest; do not execute.')
-foreach ($relative in @('Kiwi.Client.exe', 'tools\ffmpeg.exe')) {
+foreach ($relative in @('Kiwi.Client.exe', 'Kiwi.Tray.exe', 'tools\ffmpeg.exe')) {
     $item = Join-Path $client $relative
     if (!(Test-Path -LiteralPath $item -PathType Leaf)) { throw "Missing package file: $relative" }
     $hash = (Get-FileHash -LiteralPath $item -Algorithm SHA256).Hash

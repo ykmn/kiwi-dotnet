@@ -1,6 +1,13 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Reflection;
+
+if (args.Length == 1 && args[0] == "--version")
+{
+    Console.WriteLine(Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown");
+    return 0;
+}
 
 if (args.Length > 0 && args[0] == "cleanup")
 {
@@ -56,6 +63,13 @@ Directory.CreateDirectory(recordingsDir);
 using (new FileStream(Path.Combine(recordingsDir, ".kiwi-storage.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite)) { }
 _ = Task.Run(() => RetentionScheduler.Run(settingsDir, recordingsDir));
 listener.Start();
+using var stopSignal = OperatingSystem.IsWindows()
+    ? new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\KiwiServerStop-" + Environment.ProcessId)
+    : null;
+var stopping = new CancellationTokenSource();
+RegisteredWaitHandle stopRegistration = null;
+if (stopSignal != null)
+    stopRegistration = ThreadPool.RegisterWaitForSingleObject(stopSignal, (_, _) => { stopping.Cancel(); listener.Stop(); }, null, -1, true);
 Console.WriteLine("LISTENING " + listener.LocalEndpoint);
 var slots = new SemaphoreSlim(32);
 while (true)
@@ -63,6 +77,11 @@ while (true)
     slots.Wait();
     TcpClient accepted;
     try { accepted = listener.AcceptTcpClient(); }
+    catch (Exception ex) when (stopping.IsCancellationRequested && ex is SocketException or ObjectDisposedException)
+    {
+        slots.Release();
+        break;
+    }
     catch { slots.Release(); throw; }
     _ = Task.Run(() =>
     {
@@ -150,3 +169,8 @@ while (true)
     finally { slots.Release(); }
     });
 }
+// Drain all accepted connections before exiting; uploads already in progress may finish.
+for (int i = 0; i < 32; i++) slots.Wait();
+stopRegistration?.Unregister(null);
+Console.WriteLine("STOPPED");
+return 0;

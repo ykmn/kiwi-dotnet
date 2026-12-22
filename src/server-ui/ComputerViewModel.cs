@@ -7,7 +7,8 @@ namespace Kiwi.Server.UI;
 internal sealed class ComputerViewModel(string name, string wire) : INotifyPropertyChanged
 {
     public string Name { get; } = name;
-    public string Wire { get; } = wire;
+    public string Wire { get; private set; } = wire;
+    public void UpdateWire(string value) => Wire = value;
     private bool online;
     private bool recording;
     private bool animationsEnabled = SystemParameters.ClientAreaAnimation;

@@ -1,5 +1,7 @@
 param([string]$Destination = (Join-Path $PSScriptRoot '..\artifacts\portable'))
 $ErrorActionPreference = 'Stop'
+$version = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\VERSION')).Trim()
+if ($version -notmatch '^\d+\.\d{2}\.\d{3}$') { throw 'VERSION must use X.YY.ZZZ format' }
 $destinationPath = [IO.Path]::GetFullPath($Destination)
 if (Test-Path -LiteralPath $destinationPath) {
     if ($PSBoundParameters.ContainsKey('Destination')) { throw "Destination already exists: $destinationPath" }
@@ -20,13 +22,19 @@ if ($LASTEXITCODE -ne 0) { throw 'Server publication failed; package is incomple
 & dotnet publish (Join-Path $PSScriptRoot 'server-ui\Kiwi.Server.UI.csproj') -c Release -r win-x64 --self-contained true -o $uiPath
 if ($LASTEXITCODE -ne 0) { throw 'UI publication failed; package is incomplete' }
 $sources = @('client\Program.cs', 'client\Recorder.cs', 'client\Upload.cs', 'client\Agent.cs', 'client\Autostart.cs', 'Settings.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
-& $compiler /nologo /target:exe /platform:x64 ("/win32icon:" + (Join-Path $PSScriptRoot '..\icons\kiwi.ico')) ("/out:" + (Join-Path $clientPath 'Kiwi.Client.exe')) $sources
+$versionSource = Join-Path $clientPath 'Kiwi.VersionInfo.g.cs'
+[IO.File]::WriteAllText($versionSource, ('[assembly: System.Reflection.AssemblyInformationalVersion("' + $version + '")]'), [Text.Encoding]::ASCII)
+& $compiler /nologo /target:exe /platform:x64 ("/win32icon:" + (Join-Path $PSScriptRoot '..\icons\kiwi.ico')) ("/out:" + (Join-Path $clientPath 'Kiwi.Client.exe')) $sources $versionSource
 if ($LASTEXITCODE -ne 0) { throw 'Client compilation failed; package is incomplete' }
+& $compiler /nologo /target:winexe /platform:x64 /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ("/win32icon:" + (Join-Path $PSScriptRoot '..\icons\kiwi.ico')) ("/out:" + (Join-Path $clientPath 'Kiwi.Tray.exe')) (Join-Path $PSScriptRoot 'client\Tray.cs') (Join-Path $PSScriptRoot 'Settings.cs') $versionSource
+if ($LASTEXITCODE -ne 0) { throw 'Tray compilation failed; package is incomplete' }
+Remove-Item -LiteralPath $versionSource -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\VERSION') -Destination $destinationPath
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'client\tools') -Destination $clientPath -Recurse
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'client\test-recording.ps1') -Destination $clientPath
 $deploymentPath = Join-Path $destinationPath 'deployment'
 New-Item -ItemType Directory -Path $deploymentPath | Out-Null
-foreach ($script in @('remote-preflight.ps1', 'sign-client-package.ps1', 'install-remote.ps1')) {
+foreach ($script in @('remote-preflight.ps1', 'install-remote.ps1', 'manage-remote.ps1')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination $deploymentPath
 }
 Write-Output "Built package: $destinationPath"

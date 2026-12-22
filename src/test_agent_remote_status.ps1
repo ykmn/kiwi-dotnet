@@ -35,8 +35,12 @@ try {
             if ((Test-Path -LiteralPath $status) -and (Get-Content -Raw -LiteralPath $status).Trim() -eq $expected) { return }
             Start-Sleep -Milliseconds 100
         }
-        throw "Status $expected not received"
+        throw ("Status $expected not received. Agent output: " + (Get-Content -Raw (Join-Path $root 'out.txt')) + " Error: " + (Get-Content -Raw (Join-Path $root 'error.txt')))
     }
+    Wait-Status '0'
+    Set-Content -LiteralPath (Join-Path $app 'recording-override.txt') -Value '1 1'
+    Wait-Status '1'
+    Set-Content -LiteralPath (Join-Path $app 'recording-override.txt') -Value '1 0'
     Wait-Status '0'
     $detail = Join-Path $settings ('.status\' + $env:COMPUTERNAME + '.detail')
     for ($i = 0; $i -lt 100 -and !(Test-Path -LiteralPath $detail); $i++) { Start-Sleep -Milliseconds 100 }
@@ -49,7 +53,11 @@ try {
     Wait-Status '1'
     Set-Content -LiteralPath $settingsFile -Value 'KIWI/1 SETTINGS 3 1 200000 4 0'
     Wait-Status '0'
-    Write-Output 'PASS: agent reports recording stopped, started and stopped'
+    $stop = [Threading.EventWaitHandle]::OpenExisting(('Global\KiwiAgentStop-' + $agent.SessionId))
+    try { [void]$stop.Set() } finally { $stop.Dispose() }
+    if (!$agent.WaitForExit(90000)) { throw 'Agent did not stop gracefully after stop event' }
+    if ($agent.ExitCode -ne 0) { throw ('Agent failed during stop: ' + (Get-Content -Raw (Join-Path $root 'error.txt'))) }
+    Write-Output 'PASS: server and local recording control, version precedence and graceful agent stop'
 } finally {
     if ($agent -and !$agent.HasExited) { $agent.Kill($true); $agent.WaitForExit() }
     if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -Force; $server.WaitForExit() }

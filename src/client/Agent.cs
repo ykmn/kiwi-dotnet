@@ -10,6 +10,23 @@ internal static class Agent
     private static volatile bool bufferFull;
     private static DateTime retryRecordingAfter = DateTime.MinValue;
 
+    private static bool RecordingRequested(string baseDir, Settings settings)
+    {
+        try
+        {
+            string[] fields = File.ReadAllText(Path.Combine(baseDir, "recording-override.txt")).Trim().Split(' ');
+            long generation;
+            if (fields.Length == 2 && Int64.TryParse(fields[0], out generation) && generation == settings.Generation)
+            {
+                if (fields[1] == "1") return true;
+                if (fields[1] == "0") return false;
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return settings.Recording;
+    }
+
     private static void WriteStatus(string baseDir, Settings settings, bool recordingActive)
     {
         string queue = Path.Combine(baseDir, "buffer");
@@ -30,7 +47,7 @@ internal static class Agent
         }
         string content = "time: " + DateTimeOffset.Now.ToString("o", System.Globalization.CultureInfo.InvariantCulture) + "\n" +
             "generation: " + settings.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" +
-            "recording_requested: " + (settings.Recording ? "1" : "0") + "\n" +
+            "recording_requested: " + (RecordingRequested(baseDir, settings) ? "1" : "0") + "\n" +
             "recording_active: " + (recordingActive ? "1" : "0") + "\n" +
             "queue_files: " + files.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" +
             "queue_bytes: " + bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" +
@@ -106,6 +123,18 @@ internal static class Agent
         WriteStatus(baseDir, settings, false);
         var stopping = new ManualResetEventSlim(false);
         var uploadStop = new ManualResetEventSlim(false);
+        string stopEventName = @"Global\KiwiAgentStop-" + System.Diagnostics.Process.GetCurrentProcess().SessionId;
+        var eventSecurity = new System.Security.AccessControl.EventWaitHandleSecurity();
+        foreach (var sid in new[] { System.Security.Principal.WindowsIdentity.GetCurrent().User,
+            new System.Security.Principal.SecurityIdentifier("S-1-5-18"),
+            new System.Security.Principal.SecurityIdentifier("S-1-5-32-544") })
+            eventSecurity.AddAccessRule(new System.Security.AccessControl.EventWaitHandleAccessRule(sid,
+                System.Security.AccessControl.EventWaitHandleRights.FullControl, System.Security.AccessControl.AccessControlType.Allow));
+        bool eventCreated;
+        var stopEvent = new EventWaitHandle(false, EventResetMode.AutoReset, stopEventName, out eventCreated, eventSecurity);
+        if (!eventCreated) { stopEvent.Dispose(); throw new IOException("Agent stop event already exists"); }
+        var stopRegistration = ThreadPool.RegisterWaitForSingleObject(stopEvent,
+            delegate(object state, bool timedOut) { stopping.Set(); }, null, -1, true);
         Console.CancelKeyPress += delegate(object sender, ConsoleCancelEventArgs e) { e.Cancel = true; stopping.Set(); };
         var uploader = new Thread(delegate()
         {
@@ -143,7 +172,7 @@ internal static class Agent
         limiter.Start();
         var reporter = new Thread(delegate()
         {
-            while (!uploadStop.Wait(3000))
+            while (!uploadStop.Wait(2000))
                 try
                 {
                     string response = Program.Exchange(host, port, "STATUS " + (Recorder.IsRecording ? "1" : "0"));
@@ -193,20 +222,23 @@ internal static class Agent
                     lastError = ex.Message;
                     Console.Error.WriteLine("OFFLINE " + ex.Message);
                 }
+                bool requested = RecordingRequested(baseDir, settings);
                 if (recorder != null && recorder.IsAlive &&
-                    (!settings.Recording || bufferFull || (running != null &&
+                    (!requested || bufferFull || (running != null &&
                     (running.Fps != settings.Fps || running.Bitrate != settings.Bitrate ||
                      running.FragmentSeconds != settings.FragmentSeconds))))
                 {
                     Recorder.StopRecording();
                     recorder.Join(30000);
                 }
-                if (settings.Recording && !bufferFull && DateTime.UtcNow >= retryRecordingAfter)
+                if (requested && !bufferFull && DateTime.UtcNow >= retryRecordingAfter)
                 {
                     if (recorder == null || !recorder.IsAlive)
                     {
                         lastError = "none";
-                        Settings snapshot = settings;
+                        Settings snapshot = new Settings { Generation = settings.Generation, Wire = settings.Wire,
+                            Fps = settings.Fps, Bitrate = settings.Bitrate,
+                            FragmentSeconds = settings.FragmentSeconds, Recording = true };
                         running = snapshot;
                         recorder = new Thread(delegate()
                         {
@@ -233,6 +265,8 @@ internal static class Agent
         }
         finally
         {
+            stopRegistration.Unregister(null);
+            stopEvent.Dispose();
             uploadStop.Set();
             uploader.Join(20000);
             liveUploader.Join(20000);

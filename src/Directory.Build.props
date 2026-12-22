@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <KiwiVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\VERSION').Trim())</KiwiVersion>
+    <Version>$(KiwiVersion)</Version>
+    <InformationalVersion>$(KiwiVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

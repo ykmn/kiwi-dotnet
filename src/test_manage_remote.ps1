@@ -1,0 +1,42 @@
+$ErrorActionPreference = 'Stop'
+$root = Join-Path $env:TEMP ('kiwi-manage-check-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $root | Out-Null
+try {
+    New-Item -ItemType Directory -Path (Join-Path $root 'tools') | Out-Null
+    foreach ($name in @('Kiwi.Client.exe', 'Kiwi.Tray.exe', 'start.ps1', 'tools\ffmpeg.exe')) { Set-Content -LiteralPath (Join-Path $root $name) -Value 'test' }
+    $global:kiwiTestRegistryValue = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $root 'start.ps1') + '"'
+    $global:kiwiTestProcesses = @()
+    $global:kiwiTestConnectionFailure = $false
+    function New-PSSession { param($ComputerName, $ErrorAction, $Credential) if ($global:kiwiTestConnectionFailure) { throw 'ACCESS_DENIED' }; 'mock-session' }
+    function Remove-PSSession { param($Session) }
+    function Invoke-Command { param($Session, $ArgumentList, $ScriptBlock) & $ScriptBlock @ArgumentList }
+    function Get-ItemProperty { param($Path, $Name, $ErrorAction) [pscustomobject]@{ KiwiAgent = $global:kiwiTestRegistryValue } }
+    function Remove-ItemProperty { param($Path, $Name, $ErrorAction) $global:kiwiTestRegistryValue = $null }
+    function Get-WmiObject { param($ClassName, $Filter) $global:kiwiTestProcesses }
+    $manager = Join-Path $PSScriptRoot 'manage-remote.ps1'
+    $arguments = @{ ComputerName = 'TEST-PC'; TargetDirectory = $root }
+    $status = & $manager @arguments -Action status
+    if ($status -ne 'Установлен, остановлен') { throw "Unexpected stopped status: $status" }
+    $global:kiwiTestProcesses = @([pscustomobject]@{ ExecutablePath = (Join-Path $root 'Kiwi.Client.exe'); ProcessId = 123; SessionId = 1 })
+    $status = & $manager @arguments -Action status
+    if ($status -ne 'Запущен') { throw "Unexpected running status: $status" }
+    try { & $manager @arguments -Action uninstall; throw 'Running client was removed' }
+    catch { if ($_.Exception.Message -notmatch 'Сначала остановите') { throw } }
+    if (!(Test-Path -LiteralPath (Join-Path $root 'Kiwi.Client.exe'))) { throw 'Running client executable was removed' }
+    $global:kiwiTestRegistryValue = 'different installation'
+    try { & $manager @arguments -Action uninstall; throw 'Mismatched installation was removed' }
+    catch { if ($_.Exception.Message -notmatch 'не совпадает') { throw } }
+    $global:kiwiTestRegistryValue = '"' + (Join-Path $root 'Kiwi.Tray.exe') + '" server 12345'
+    $status = & $manager @arguments -Action status
+    if ($status -ne 'Запущен') { throw "Direct autostart was not recognized: $status" }
+    $global:kiwiTestConnectionFailure = $true
+    try { & $manager @arguments -Action status; throw 'Unavailable WinRM was accepted' }
+    catch { if ($_.Exception.Message -notmatch 'Test-WSMan' -or $_.Exception.Message -notmatch 'Enable-PSRemoting' -or $_.Exception.Message -notmatch 'ACCESS_DENIED') { throw } }
+    $global:kiwiTestConnectionFailure = $false
+    $global:kiwiTestProcesses = @()
+    $result = & $manager @arguments -Action uninstall
+    if ($global:kiwiTestRegistryValue -or (Test-Path -LiteralPath $root) -or $result -notmatch 'Клиент удалён') { throw 'Uninstall did not remove autostart and client files' }
+    Write-Output 'PASS: legacy and direct autostart, safe uninstall and WinRM instructions (WinRM and processes mocked)'
+} finally {
+    if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+}
