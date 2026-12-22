@@ -9,33 +9,8 @@ if (args.Length > 0 && args[0] == "cleanup")
         Console.Error.WriteLine("Usage: Kiwi.Server cleanup RETENTION_DAYS STORAGE_DIR");
         return 2;
     }
-    string root = Path.GetFullPath(args[2]);
-    if (!Directory.Exists(root)) return 0;
-    DateTime cutoff = DateTime.Today.AddDays(-(days - 1));
-    int removed = 0;
-    foreach (string machineDir in Directory.GetDirectories(root))
-    {
-        foreach (string stale in Directory.GetFiles(machineDir, "*.part", SearchOption.AllDirectories))
-        {
-            if (File.GetLastWriteTimeUtc(stale) < DateTime.UtcNow.AddDays(-1))
-            {
-                File.Delete(stale);
-                removed++;
-                Console.WriteLine("REMOVED " + stale);
-            }
-        }
-        foreach (string dayDir in Directory.GetDirectories(machineDir))
-        {
-            string name = Path.GetFileName(dayDir);
-            if (!DateTime.TryParseExact(name, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out var day) || day >= cutoff) continue;
-            Directory.Delete(dayDir, true);
-            removed++;
-            Console.WriteLine("REMOVED " + dayDir);
-        }
-    }
-    Console.WriteLine("CLEANED " + removed);
-    return 0;
+    try { return StorageCleanup.Run(Path.GetFullPath(args[2]), days); }
+    catch (Exception ex) { Console.Error.WriteLine("CLEANUP " + ex.Message); return 1; }
 }
 
 if (args.Length > 0 && args[0] == "estimate")
@@ -77,11 +52,20 @@ if ((args.Length < 2 || args.Length > 4) || !IPAddress.TryParse(args[0], out var
 var listener = new TcpListener(address, port);
 var settingsDir = Path.GetFullPath(args.Length >= 3 ? args[2] : Path.Combine(AppContext.BaseDirectory, "settings"));
 var recordingsDir = Path.GetFullPath(args.Length == 4 ? args[3] : Path.Combine(AppContext.BaseDirectory, "recordings"));
+Directory.CreateDirectory(recordingsDir);
+using (new FileStream(Path.Combine(recordingsDir, ".kiwi-storage.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite)) { }
 listener.Start();
 Console.WriteLine("LISTENING " + listener.LocalEndpoint);
+var slots = new SemaphoreSlim(32);
 while (true)
 {
-    using var client = listener.AcceptTcpClient();
+    slots.Wait();
+    TcpClient accepted;
+    try { accepted = listener.AcceptTcpClient(); }
+    catch { slots.Release(); throw; }
+    _ = Task.Run(() =>
+    {
+    using var client = accepted;
     client.ReceiveTimeout = 30000;
     client.SendTimeout = 30000;
     try
@@ -93,11 +77,17 @@ while (true)
             buffer.Add((byte)value);
         var line = Encoding.ASCII.GetString(buffer.ToArray()).TrimEnd('\r');
         var parts = line.Split(' ');
-        if (value == '\n' && parts.Length > 1 && parts[0] == "KIWI/1" && parts[1] == "PUT")
+        if (value == '\n' && parts.Length > 1 && parts[0] == "KIWI/1" && parts[1] == "LIVE")
+        {
+            if (!ServerUpload.HandleLive(parts, stream, recordingsDir))
+                stream.Write(Encoding.ASCII.GetBytes("KIWI/1 ERROR\n"));
+            return;
+        }
+        if (value == '\n' && parts.Length > 1 && parts[0] == "KIWI/1" && (parts[1] == "PUT" || parts[1] == "PUT2"))
         {
             if (!ServerUpload.Handle(parts, stream, recordingsDir))
                 stream.Write(Encoding.ASCII.GetBytes("KIWI/1 ERROR\n"));
-            continue;
+            return;
         }
         bool valid = value == '\n' && buffer.Count < 256 && parts.Length == 3 && parts[0] == "KIWI/1" &&
             (parts[1] == "HELLO" || parts[1] == "GET") && parts[2].Length is > 0 and <= 63 &&
@@ -120,4 +110,7 @@ while (true)
     }
     catch (IOException ex) { Console.Error.WriteLine("CONNECTION " + ex.Message); }
     catch (UnauthorizedAccessException ex) { Console.Error.WriteLine("CONNECTION " + ex.Message); }
+    catch (Exception ex) { Console.Error.WriteLine("CONNECTION " + ex.Message); }
+    finally { slots.Release(); }
+    });
 }

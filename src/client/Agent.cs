@@ -7,6 +7,8 @@ internal static class Agent
     private static string lastError = "none";
     private static string lastSync = "never";
     private static long droppedFragments;
+    private static volatile bool bufferFull;
+    private static DateTime retryRecordingAfter = DateTime.MinValue;
 
     private static void WriteStatus(string baseDir, Settings settings, bool recordingActive)
     {
@@ -48,23 +50,30 @@ internal static class Agent
         string limitPath = Path.Combine(baseDir, "buffer-limit.txt");
         long limit;
         try { limit = Int64.Parse(File.ReadAllText(limitPath).Trim(), System.Globalization.CultureInfo.InvariantCulture); }
-        catch (Exception) { return; }
-        if (limit < 1) return;
+        catch (Exception) { bufferFull = false; return; }
+        if (limit < 1) { bufferFull = false; return; }
         var files = new System.Collections.Generic.List<string>(Directory.GetFiles(queue, "*.mkv"));
         long bytes = 0;
-        foreach (string path in files) bytes += new FileInfo(path).Length;
+        foreach (string path in Directory.GetFiles(queue))
+        {
+            try { bytes += new FileInfo(path).Length; }
+            catch (FileNotFoundException) { }
+        }
         files.Sort(delegate(string a, string b) { return new FileInfo(a).LastWriteTimeUtc.CompareTo(new FileInfo(b).LastWriteTimeUtc); });
         while (bytes > limit && files.Count > 0)
         {
             string path = files[0];
             files.RemoveAt(0);
-            long length = new FileInfo(path).Length;
-            File.Delete(path);
+            long length;
+            try { length = new FileInfo(path).Length; File.Delete(path); }
+            catch (IOException) { continue; }
             bytes -= length;
             droppedFragments++;
             Console.Error.WriteLine("DROPPED " + path);
             Log(baseDir, "DROPPED " + Path.GetFileName(path));
         }
+        bufferFull = bytes > limit;
+        if (bufferFull) lastError = "Buffer limit exceeded by unfinished or locked files";
     }
 
     private static void Log(string baseDir, string message)
@@ -101,7 +110,7 @@ internal static class Agent
         var uploader = new Thread(delegate()
         {
             while (!uploadStop.Wait(1500))
-                try { Recorder.UploadPending(host, port, queue); EnforceLimit(baseDir, queue); }
+                try { Recorder.UploadPending(host, port, queue); }
                 catch (Exception ex)
                 {
                     lastError = ex.Message;
@@ -110,7 +119,30 @@ internal static class Agent
         });
         uploader.IsBackground = true;
         uploader.Start();
+        var liveUploader = new Thread(delegate()
+        {
+            while (!uploadStop.Wait(1000))
+                try
+                {
+                    foreach (string path in Directory.GetFiles(queue, "*.raw"))
+                        try { Upload.SendCurrent(host, port, path); }
+                        catch (FileNotFoundException) { }
+                        catch (Exception ex) { lastError = ex.Message; Console.Error.WriteLine("LIVE " + ex.Message); }
+                }
+                catch (Exception ex) { lastError = ex.Message; Console.Error.WriteLine("LIVE " + ex.Message); }
+        });
+        liveUploader.IsBackground = true;
+        liveUploader.Start();
+        var limiter = new Thread(delegate()
+        {
+            while (!uploadStop.Wait(1000))
+                try { EnforceLimit(baseDir, queue); }
+                catch (Exception ex) { lastError = ex.Message; Console.Error.WriteLine("BUFFER " + ex.Message); }
+        });
+        limiter.IsBackground = true;
+        limiter.Start();
         Thread recorder = null;
+        Settings running = null;
         try
         {
             while (!stopping.Wait(2000))
@@ -118,11 +150,15 @@ internal static class Agent
                 try
                 {
                     Settings received;
-                    if (Settings.TryParse(Program.Exchange(host, port, "GET"), out received) &&
-                        received.Generation > settings.Generation)
+                    if (!Settings.TryParse(Program.Exchange(host, port, "GET"), out received))
+                        throw new IOException("Invalid server settings");
+                    if (received.Generation < settings.Generation ||
+                        (received.Generation == settings.Generation && received.Wire != settings.Wire))
+                        throw new IOException("Stale or conflicting settings generation");
+                    if (received.Generation > settings.Generation)
                     {
-                        settings = received;
                         Program.Save(cachePath, received);
+                        settings = received;
                         lastSync = "OK";
                         Console.WriteLine("SYNCED " + received.Wire);
                         Log(baseDir, "SYNCED " + received.Wire);
@@ -132,20 +168,31 @@ internal static class Agent
                 catch (Exception ex)
                 {
                     lastSync = "OFFLINE";
+                    lastError = ex.Message;
                     Console.Error.WriteLine("OFFLINE " + ex.Message);
                 }
-                if (settings.Recording)
+                if (recorder != null && recorder.IsAlive &&
+                    (!settings.Recording || bufferFull || (running != null &&
+                    (running.Fps != settings.Fps || running.Bitrate != settings.Bitrate ||
+                     running.FragmentSeconds != settings.FragmentSeconds))))
+                {
+                    Recorder.StopRecording();
+                    recorder.Join(30000);
+                }
+                if (settings.Recording && !bufferFull && DateTime.UtcNow >= retryRecordingAfter)
                 {
                     if (recorder == null || !recorder.IsAlive)
                     {
                         lastError = "none";
                         Settings snapshot = settings;
+                        running = snapshot;
                         recorder = new Thread(delegate()
                         {
                             try { Recorder.RecordUnbounded(snapshot, screen); }
                             catch (Exception ex)
                             {
                                 lastError = ex.Message;
+                                retryRecordingAfter = DateTime.UtcNow.AddSeconds(30);
                                 Console.Error.WriteLine("ERROR " + ex.Message);
                                 Log(baseDir, "ERROR " + ex.Message);
                             }
@@ -153,11 +200,6 @@ internal static class Agent
                         recorder.IsBackground = true;
                         recorder.Start();
                     }
-                }
-                else if (recorder != null && recorder.IsAlive)
-                {
-                    Recorder.StopRecording();
-                    recorder.Join(30000);
                 }
                 WriteStatus(baseDir, settings, recorder != null && recorder.IsAlive);
             }
@@ -170,9 +212,9 @@ internal static class Agent
         finally
         {
             uploadStop.Set();
-            try { Recorder.UploadPending(host, port, queue); EnforceLimit(baseDir, queue); }
-            catch (Exception ex) { Console.Error.WriteLine("UPLOAD " + ex.Message); }
             uploader.Join(20000);
+            liveUploader.Join(20000);
+            limiter.Join(5000);
             WriteStatus(baseDir, settings, false);
         }
     }

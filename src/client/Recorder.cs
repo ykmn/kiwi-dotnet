@@ -5,6 +5,22 @@ using System.IO;
 
 internal static class Recorder
 {
+    private static string FragmentPath(string queue, string prefix, string id, string source)
+    {
+        string started = File.GetCreationTime(source).ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+        return Path.Combine(queue, prefix + started + "-" + id + ".mkv");
+    }
+    public static string RawId(string path)
+    {
+        string stem = Path.GetFileNameWithoutExtension(path);
+        int dash = stem.LastIndexOf('-');
+        int previous = dash < 0 ? -1 : stem.LastIndexOf('-', dash - 1);
+        Guid id;
+        if (previous < 0 || dash - previous != 25 || stem.Length - dash - 1 != 6 ||
+            !Guid.TryParseExact(stem.Substring(previous + 1, 24) + stem.Substring(dash + 1) + "00", "N", out id))
+            throw new IOException("Invalid fragment filename: " + path);
+        return id.ToString("N");
+    }
     public static void Record(Settings settings, int seconds, bool screen)
     {
         if (settings == null) throw new IOException("No valid cached settings");
@@ -66,13 +82,22 @@ internal static class Recorder
         if (!File.Exists(ffmpeg)) throw new IOException("Local tools\\ffmpeg.exe is missing");
         string queue = Path.Combine(app, "buffer");
         if (!Directory.Exists(queue)) return;
-        foreach (string original in Directory.GetFiles(queue, "*.raw"))
+        var originals = new System.Collections.Generic.List<string>(Directory.GetFiles(queue, "*.raw"));
+        originals.AddRange(Directory.GetFiles(queue, "*.done"));
+        foreach (string original in originals)
         {
             try { using (new FileStream(original, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
             catch (IOException) { continue; }
             string id = Path.GetFileNameWithoutExtension(original);
-            string done = Path.Combine(queue, id + ".done");
-            if (File.Exists(done)) continue;
+            int dash = id.LastIndexOf('-');
+            int previousDash = dash < 0 ? -1 : id.LastIndexOf('-', dash - 1);
+            if (previousDash < 0 || dash - previousDash != 25 || id.Length - dash - 1 != 6)
+                throw new IOException("Invalid recovery filename: " + original);
+            string stableId = id.Substring(previousDash + 1, 24) + id.Substring(dash + 1) + "00";
+            Guid recoveredId;
+            if (!Guid.TryParseExact(stableId, "N", out recoveredId)) throw new IOException("Invalid recovery filename: " + original);
+            string final = FragmentPath(queue, id.Substring(0, previousDash + 1), recoveredId.ToString("N"), original);
+            if (File.Exists(final)) { File.Delete(original); continue; }
             string repair = original + ".repair";
             if (File.Exists(repair)) File.Delete(repair);
             string arguments = "-hide_banner -loglevel error -y -i \"" + Path.GetFullPath(original) +
@@ -92,9 +117,8 @@ internal static class Recorder
             }
             if (exit != 0) throw new IOException("Cannot recover " + original);
             if (!File.Exists(repair) || new FileInfo(repair).Length == 0) throw new IOException("Empty recovery: " + original);
-            string final = Path.Combine(queue, id.Substring(0, id.Length - 7) + "-" + Guid.NewGuid().ToString("N") + ".mkv");
-            File.Move(original, done);
             File.Move(repair, final);
+            File.Delete(original);
             Console.WriteLine("RECOVERED " + final);
         }
     }
@@ -129,7 +153,7 @@ internal static class Recorder
         foreach (string path in Directory.GetFiles(queue, prefix + "*.raw"))
         {
             if (String.Equals(path, current, StringComparison.Ordinal)) continue;
-            string final = Path.Combine(queue, prefix + Guid.NewGuid().ToString("N") + ".mkv");
+            string final = FragmentPath(queue, prefix, RawId(path), path);
             try { File.Move(path, final); }
             catch (IOException) { continue; }
             catch (UnauthorizedAccessException) { continue; }
@@ -139,20 +163,22 @@ internal static class Recorder
 
     private static void TransferPending(string host, int port, string queue)
     {
+        Exception failure = null;
         string[] pending = Directory.GetFiles(queue, "*.mkv");
         Array.Sort(pending, StringComparer.Ordinal);
         foreach (string file in pending)
         {
             try { Upload.Send(host, port, file); File.Delete(file); }
-            catch (Exception ex) { Console.Error.WriteLine("PENDING " + file + " " + ex.Message); }
+            catch (Exception ex) { failure = ex; Console.Error.WriteLine("PENDING " + file + " " + ex.Message); }
         }
+        if (failure != null) throw new IOException("Pending upload failed: " + failure.Message, failure);
     }
 
     private static void TransferWorker(string host, int port, string queue, System.Threading.ManualResetEventSlim producing)
     {
         while (!producing.Wait(1500))
-            TransferPending(host, port, queue);
-        TransferPending(host, port, queue);
+            try { TransferPending(host, port, queue); } catch (IOException) { }
+        try { TransferPending(host, port, queue); } catch (IOException) { }
     }
 
     private static void Record(Settings settings, int seconds, bool screen, string host, int port)
@@ -183,6 +209,7 @@ internal static class Recorder
             " -an -c:v libx264 -preset ultrafast" + (seconds == 0 || host != null ? " -tune zerolatency" : "") + " -pix_fmt yuv420p -b:v " + bitrate + " -maxrate " + bitrate +
             " -bufsize " + bufferSize +
             " -g 1 -flush_packets 1 -f segment -segment_time " + grid.ToString(CultureInfo.InvariantCulture) +
+            (seconds == 0 || host != null ? " -segment_atclocktime 1" : "") +
             " -segment_format matroska -segment_format_options live=1:cluster_time_limit=1000:flush_packets=1 \"" + pattern + "\"";
         var info = new ProcessStartInfo(ffmpeg, arguments);
         info.UseShellExecute = false;
@@ -191,11 +218,25 @@ internal static class Recorder
         if (seconds == 0) info.RedirectStandardInput = true;
         var producing = new System.Threading.ManualResetEventSlim(false);
         System.Threading.Thread worker = null;
+        System.Threading.Thread liveWorker = null;
         if (host != null)
         {
             worker = new System.Threading.Thread(delegate() { TransferWorker(host, port, queue, producing); });
             worker.IsBackground = true;
             worker.Start();
+            liveWorker = new System.Threading.Thread(delegate()
+            {
+                while (!producing.Wait(1000))
+                    try
+                    {
+                        foreach (string path in Directory.GetFiles(queue, "*.raw"))
+                            try { Upload.SendCurrent(host, port, path); }
+                            catch (Exception ex) { Console.Error.WriteLine("LIVE " + ex.Message); }
+                    }
+                    catch (Exception ex) { Console.Error.WriteLine("LIVE " + ex.Message); }
+            });
+            liveWorker.IsBackground = true;
+            liveWorker.Start();
         }
         try
         {
@@ -213,7 +254,7 @@ internal static class Recorder
             Array.Sort(raw, StringComparer.Ordinal);
             foreach (string path in raw)
             {
-                string final = Path.Combine(queue, prefix + Guid.NewGuid().ToString("N") + ".mkv");
+                string final = FragmentPath(queue, prefix, RawId(path), path);
                 File.Move(path, final);
                 Console.WriteLine("CLOSED " + final);
             }
@@ -224,6 +265,7 @@ internal static class Recorder
             {
                 producing.Set();
                 worker.Join(20000);
+                liveWorker.Join(20000);
             }
         }
     }
