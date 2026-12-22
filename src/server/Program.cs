@@ -15,6 +15,15 @@ if (args.Length > 0 && args[0] == "cleanup")
     int removed = 0;
     foreach (string machineDir in Directory.GetDirectories(root))
     {
+        foreach (string stale in Directory.GetFiles(machineDir, "*.part", SearchOption.AllDirectories))
+        {
+            if (File.GetLastWriteTimeUtc(stale) < DateTime.UtcNow.AddDays(-1))
+            {
+                File.Delete(stale);
+                removed++;
+                Console.WriteLine("REMOVED " + stale);
+            }
+        }
         foreach (string dayDir in Directory.GetDirectories(machineDir))
         {
             string name = Path.GetFileName(dayDir);

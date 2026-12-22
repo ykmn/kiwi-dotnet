@@ -21,6 +21,11 @@ with tempfile.TemporaryDirectory(prefix='kiwi-cleanup-') as name:
     other.mkdir()
     (other / 'keep.mkv').write_bytes(b'data')
     (machine / 'file.txt').write_bytes(b'data')
+    stale_part = machine / (removed_days[0].isoformat()) / 'x.part'
+    stale_part.write_bytes(b'data')
+    os.utime(stale_part, (0, 0))
+    fresh_part = machine / kept_days[0].isoformat() / 'y.part'
+    fresh_part.write_bytes(b'data')
 
     result = subprocess.run([str(server), 'cleanup', '2', str(store)], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, (result.stdout, result.stderr)
@@ -30,5 +35,6 @@ with tempfile.TemporaryDirectory(prefix='kiwi-cleanup-') as name:
     for day in removed_days:
         assert day.isoformat() not in remaining, (day, remaining)
     assert 'not-a-date' in remaining and 'file.txt' in remaining, remaining
-    assert 'CLEANED 2' in result.stdout, result.stdout
+    assert not stale_part.exists() and fresh_part.exists()
+    assert 'CLEANED 3' in result.stdout, result.stdout
     print('PASS: cleanup removed 2 old date folders, kept current, unknown and files')
