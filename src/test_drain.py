@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix='kiwi-drain-') as name:
                 time.sleep(.1)
         drained = subprocess.run([str(client), 'drain', '127.0.0.1', str(port)], capture_output=True, text=True, timeout=60)
         assert drained.returncode == 0, (drained.stdout, drained.stderr)
-        published = {p.stem for p in (store / os.environ['COMPUTERNAME']).glob('*.mkv')}
+        published = {p.stem for p in (store / os.environ['COMPUTERNAME']).glob('*/*.mkv')}
         assert published == ids, (published, ids)
         assert not list((app / 'buffer').glob('*.mkv'))
         again = subprocess.run([str(client), 'drain', '127.0.0.1', str(port)], capture_output=True, text=True, timeout=60)

@@ -2,6 +2,33 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 
+if (args.Length > 0 && args[0] == "cleanup")
+{
+    if (args.Length != 3 || !int.TryParse(args[1], out var days) || days < 1)
+    {
+        Console.Error.WriteLine("Usage: Kiwi.Server cleanup RETENTION_DAYS STORAGE_DIR");
+        return 2;
+    }
+    string root = Path.GetFullPath(args[2]);
+    if (!Directory.Exists(root)) return 0;
+    DateTime cutoff = DateTime.Today.AddDays(-(days - 1));
+    int removed = 0;
+    foreach (string machineDir in Directory.GetDirectories(root))
+    {
+        foreach (string dayDir in Directory.GetDirectories(machineDir))
+        {
+            string name = Path.GetFileName(dayDir);
+            if (!DateTime.TryParseExact(name, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var day) || day >= cutoff) continue;
+            Directory.Delete(dayDir, true);
+            removed++;
+            Console.WriteLine("REMOVED " + dayDir);
+        }
+    }
+    Console.WriteLine("CLEANED " + removed);
+    return 0;
+}
+
 if ((args.Length < 2 || args.Length > 4) || !IPAddress.TryParse(args[0], out var address) ||
     !int.TryParse(args[1], out var port) || port < 1 || port > 65535)
 {

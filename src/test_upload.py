@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix='kiwi-upload-') as name:
             result = send(source)
             assert result.returncode == 0 and result.stdout.strip() == 'STORED ' + ident + ' ' + digest, (result.stdout, result.stderr)
             assert source.read_bytes() == original
-        published = store / os.environ['COMPUTERNAME'] / (ident + '.mkv')
+        published = store / os.environ['COMPUTERNAME'] / time.strftime('%Y-%m-%d') / (ident + '.mkv')
         assert published.read_bytes() == original
         other = base / 'other'
         other.mkdir()

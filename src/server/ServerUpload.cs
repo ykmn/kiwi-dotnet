@@ -23,7 +23,7 @@ internal static class ServerUpload
             fields[5].Length != 64 || !fields[5].All(c => c >= '0' && c <= '9' || c >= 'a' && c <= 'f'))
             return false;
         string key = id.ToString("N");
-        string folder = Path.Combine(storage, fields[2]);
+        string folder = Path.Combine(storage, fields[2], DateTime.Now.ToString("yyyy-MM-dd"));
         Directory.CreateDirectory(folder);
         string targetPath = Path.Combine(folder, key + ".mkv");
         string tempPath = Path.Combine(folder, key + "." + Guid.NewGuid().ToString("N") + ".part");

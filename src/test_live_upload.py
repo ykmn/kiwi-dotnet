@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='kiwi-liveup-') as name:
                               capture_output=True, text=True, timeout=120)
         assert live.returncode == 0, (live.stdout, live.stderr)
         assert not list((app2 / 'buffer').glob('*.mkv')) and not list((app2 / 'buffer').glob('*.raw')), live.stdout
-        published = {p.stem for p in (store / os.environ['COMPUTERNAME']).glob('*.mkv')}
+        published = {p.stem for p in (store / os.environ['COMPUTERNAME']).glob('*/*.mkv')}
         closed = [line.split()[1] for line in live.stdout.splitlines() if line.startswith('CLOSED ')]
         assert {pathlib.Path(p).stem.split('-')[-1] for p in closed} <= published, (closed, published)
         assert len(closed) >= 2, live.stdout

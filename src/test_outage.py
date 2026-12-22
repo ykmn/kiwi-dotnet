@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix='kiwi-outage-') as name:
         wait_port(port, process)
         drained = subprocess.run([str(client), 'drain', '127.0.0.1', str(port)], capture_output=True, text=True, timeout=60)
         assert drained.returncode == 0, (drained.stdout, drained.stderr)
-        published = {p.stem for p in (store / os.environ['COMPUTERNAME']).glob('*.mkv')}
+        published = {p.stem for p in (store / os.environ['COMPUTERNAME']).glob('*/*.mkv')}
         closed = [line.split()[1] for line in stdout.splitlines() if line.startswith('CLOSED ')]
         ids = {pathlib.Path(p).stem.split('-')[-1] for p in closed} | {p.stem.split('-')[-1] for p in kept}
         assert ids <= published, (ids, published)

@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory(prefix='kiwi-recover-') as name:
         wait_port(port, process)
         drained = subprocess.run([str(client), 'drain', '127.0.0.1', str(port)], capture_output=True, text=True, timeout=60)
         assert drained.returncode == 0, (drained.stdout, drained.stderr)
-        published = {p.stem for p in (store / os.environ['COMPUTERNAME']).glob('*.mkv')}
+        published = {p.stem for p in (store / os.environ['COMPUTERNAME']).glob('*/*.mkv')}
         assert expected and expected <= published, (expected, published)
         assert not list((app / 'buffer').glob('*.mkv'))
     finally:
