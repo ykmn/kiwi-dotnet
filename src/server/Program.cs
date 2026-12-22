@@ -29,6 +29,35 @@ if (args.Length > 0 && args[0] == "cleanup")
     return 0;
 }
 
+if (args.Length > 0 && args[0] == "estimate")
+{
+    if (args.Length != 3 || !int.TryParse(args[1], out var days) || days < 1)
+    {
+        Console.Error.WriteLine("Usage: Kiwi.Server estimate DAYS SETTINGS_DIR");
+        return 2;
+    }
+    string settingsRoot = Path.GetFullPath(args[2]);
+    long totalBytes = 0;
+    long totalFragments = 0;
+    int machines = 0;
+    if (Directory.Exists(settingsRoot))
+    {
+        foreach (string file in Directory.GetFiles(settingsRoot, "*.txt"))
+        {
+            if (!Settings.TryParse(File.ReadAllText(file).TrimEnd('\r', '\n'), out var s)) continue;
+            machines++;
+            long bytes = s.Bitrate * 86400L * days / 8;
+            long fragments = 86400L / s.FragmentSeconds * days;
+            totalBytes += bytes;
+            totalFragments += fragments;
+            Console.WriteLine("MACHINE " + Path.GetFileNameWithoutExtension(file) + " bitrate=" + s.Bitrate +
+                " fragment_seconds=" + s.FragmentSeconds + " bytes=" + bytes + " fragments=" + fragments);
+        }
+    }
+    Console.WriteLine("TOTAL machines=" + machines + " days=" + days + " bytes=" + totalBytes + " fragments=" + totalFragments);
+    return 0;
+}
+
 if ((args.Length < 2 || args.Length > 4) || !IPAddress.TryParse(args[0], out var address) ||
     !int.TryParse(args[1], out var port) || port < 1 || port > 65535)
 {
