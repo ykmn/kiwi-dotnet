@@ -51,6 +51,8 @@ public partial class MainWindow : Window
             foreach (var entry in SettingsRepository.Load(directory))
                 computers.Add(new ComputerViewModel(entry.Name, entry.Wire));
             loadedDirectory = directory;
+            if (StorageHost.Content is not StoragePanel storage || !String.Equals(storage.SettingsDirectory, directory, StringComparison.OrdinalIgnoreCase))
+                StorageHost.Content = new StoragePanel(directory);
             ComputerList.ItemsSource = computers;
             RefreshIndicators();
             ComputerList.SelectedItem = computers.FirstOrDefault(c => String.Equals(c.Name, select, StringComparison.OrdinalIgnoreCase));
@@ -61,6 +63,7 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             loadedDirectory = null;
+            StorageHost.Content = new TextBlock { Text = "Не удалось загрузить папку настроек. Укажите доступную папку на вкладке «Компьютеры» и нажмите «Обновить».", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24) };
             ComputerList.ItemsSource = null;
             ClearEditor();
             StatusText.Text = "Не удалось прочитать папку настроек: " + ex.Message;
@@ -208,9 +211,4 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) == true) { DirectoryBox.Text = dialog.FolderName; RefreshList(); }
     }
 
-    private void Storage_Click(object sender, RoutedEventArgs e)
-    {
-        if (loadedDirectory == null) { StatusText.Text = "Сначала выберите доступную папку настроек."; return; }
-        new StorageWindow(loadedDirectory) { Owner = this }.ShowDialog();
-    }
 }

@@ -15,7 +15,7 @@ internal sealed class ComputerViewModel(string name, string wire) : INotifyPrope
     public Brush RecordingBrush => online && recording ? Brushes.ForestGreen : SystemColors.GrayTextBrush;
     public bool PulseEnabled => online && recording && animationsEnabled;
     public string ConnectionText => online ? "Агент на связи" : "Нет свежих данных от агента";
-    public string RecordingText => !online ? "Состояние записи неизвестно" : recording ? "Запись выполняется" : "Запись не выполняется";
+    public string RecordingText => !online ? "Состояние записи неизвестно" : recording ? "Запись идёт" : "Запись не идёт";
     public string AccessibleStatus => Name + ": " + ConnectionText + "; " + RecordingText;
     public event PropertyChangedEventHandler PropertyChanged;
 

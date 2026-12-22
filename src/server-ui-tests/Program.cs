@@ -29,22 +29,52 @@ internal static class Program
             Invoke("Save_Click");
             string path = Path.Combine(root, "TEST-PC.txt");
             if (File.ReadAllText(path).Trim() != "KIWI/1 SETTINGS 1 1.5 2000000 600 0") throw new Exception("Initial settings were not saved correctly");
-            var storageType = typeof(MainWindow).Assembly.GetType("Kiwi.Server.UI.StorageWindow");
+            var storageType = typeof(MainWindow).Assembly.GetType("Kiwi.Server.UI.StoragePanel");
             var policyType = typeof(MainWindow).Assembly.GetType("RetentionPolicy");
             var readPolicy = policyType.GetMethod("Read");
             var savePolicy = policyType.GetMethod("Save");
             if ((int)readPolicy.Invoke(null, new object[] { root }) != 0) throw new Exception("Automatic cleanup must be disabled by default");
             savePolicy.Invoke(null, new object[] { root, 30 });
-            var storageWindow = (Window)Activator.CreateInstance(storageType, new object[] { root });
-            var automatic = (CheckBox)storageType.GetField("automatic", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storageWindow);
+            var storagePanel = (UserControl)Activator.CreateInstance(storageType, new object[] { root });
+            Control<ContentControl>("StorageHost").Content = storagePanel;
+            var tabs = Control<TabControl>("MainTabs");
+            if (tabs.Items.Count != 2) throw new Exception("Expected computers and storage tabs");
+            tabs.SelectedIndex = 1;
+            if (Control<ContentControl>("StorageHost").Content != storagePanel) throw new Exception("Storage is not hosted in the main window");
+            var automatic = (CheckBox)storageType.GetField("automatic", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storagePanel);
             if (automatic.IsChecked != true) throw new Exception("Saved retention policy was not loaded");
             savePolicy.Invoke(null, new object[] { root, 0 });
             if ((int)readPolicy.Invoke(null, new object[] { root }) != 0) throw new Exception("Automatic cleanup was not disabled");
-            var storagePath = (TextBox)storageType.GetField("path", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storageWindow);
+            var storagePath = (TextBox)storageType.GetField("path", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storagePanel);
             storagePath.Text = root;
-            storageType.GetMethod("Estimate", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(storageWindow, null);
-            var storageResult = (TextBlock)storageType.GetField("result", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storageWindow);
+            storageType.GetMethod("Estimate", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(storagePanel, null);
+            var storageResult = (TextBlock)storageType.GetField("result", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storagePanel);
             if (!storageResult.Text.Contains("Компьютеров: 1") || !storageResult.Text.Contains("Свободно на диске:")) throw new Exception("Storage estimate failed");
+            string newStorage = Path.Combine(root, "new-storage", "recordings");
+            storagePath.Text = newStorage;
+            storageType.GetMethod("Estimate", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(storagePanel, null);
+            if (!Directory.Exists(newStorage) || Directory.GetFiles(newStorage).Length != 0) throw new Exception("Storage directory was not created or access probe was left behind");
+            storagePath.Text = path;
+            storageType.GetMethod("Estimate", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(storagePanel, null);
+            if (!storageResult.Text.Contains("Не удалось оценить")) throw new Exception("Invalid storage path was not reported");
+            var tabContent = (UIElement)window.Content;
+            tabContent.Measure(new Size(window.Width - 16, window.Height - 40));
+            tabContent.Arrange(new Rect(0, 0, window.Width - 16, window.Height - 40));
+            tabContent.UpdateLayout();
+            var storageScroll = (ScrollViewer)storagePanel.Content;
+            if (storageScroll.ViewportHeight <= 0 || storageScroll.ScrollableHeight > 1 || storageScroll.ScrollableWidth > 1)
+                throw new Exception("Storage tab does not fit the initial window");
+            var tabThemeProperty = typeof(Window).GetProperty("ThemeMode");
+            foreach (string mode in new[] { "Light", "Dark" })
+            {
+                tabThemeProperty.SetValue(window, tabThemeProperty.PropertyType.GetProperty(mode).GetValue(null));
+                tabContent.Measure(new Size(window.Width - 16, window.Height - 40));
+                tabContent.Arrange(new Rect(0, 0, window.Width - 16, window.Height - 40));
+                tabContent.UpdateLayout();
+                if (storageScroll.ViewportHeight <= 0 || storageScroll.ScrollableHeight > 1 || storageScroll.ScrollableWidth > 1)
+                    throw new Exception($"Storage tab does not fit in {mode} theme");
+            }
+            tabs.SelectedIndex = 0;
             string statusDir = Path.Combine(root, ".status");
             Directory.CreateDirectory(statusDir);
             string statusPath = Path.Combine(statusDir, "TEST-PC.txt");

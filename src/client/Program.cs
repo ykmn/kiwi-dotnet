@@ -5,6 +5,14 @@ using System.Text;
 
 internal static class Program
 {
+    public static string DataDirectory
+    {
+        get
+        {
+            string value = Environment.GetEnvironmentVariable("KIWI_DATA_DIR");
+            return String.IsNullOrEmpty(value) ? AppDomain.CurrentDomain.BaseDirectory : Path.GetFullPath(value);
+        }
+    }
     public static string Exchange(string host, int port, string command)
     {
         using (var client = new TcpClient())
@@ -80,7 +88,7 @@ internal static class Program
             }
             try
             {
-                Recorder.Record(Load(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.txt")), seconds, args[0] == "record-screen");
+                Recorder.Record(Load(Path.Combine(DataDirectory, "settings.txt")), seconds, args[0] == "record-screen");
                 return 0;
             }
             catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
@@ -95,7 +103,7 @@ internal static class Program
             }
             try
             {
-                Recorder.RecordSegments(Load(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.txt")), seconds, args[0] == "record-screen-segments");
+                Recorder.RecordSegments(Load(Path.Combine(DataDirectory, "settings.txt")), seconds, args[0] == "record-screen-segments");
                 return 0;
             }
             catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
@@ -111,7 +119,7 @@ internal static class Program
             }
             try
             {
-                Recorder.RecordLive(Load(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.txt")), seconds, args[0] == "record-screen-live", args[2], livePort);
+                Recorder.RecordLive(Load(Path.Combine(DataDirectory, "settings.txt")), seconds, args[0] == "record-screen-live", args[2], livePort);
                 return 0;
             }
             catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
@@ -168,7 +176,7 @@ internal static class Program
                 Console.Error.WriteLine("Usage: Kiwi.Client drain HOST PORT");
                 return 2;
             }
-            string queue = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "buffer");
+            string queue = Path.Combine(DataDirectory, "buffer");
             if (!Directory.Exists(queue)) return 0;
             int pending = 0;
             foreach (string file in Directory.GetFiles(queue, "*.mkv"))
@@ -188,7 +196,7 @@ internal static class Program
             return 2;
         }
         string host = args[offset];
-        string path = sync && args.Length == 4 ? args[3] : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.txt");
+        string path = sync && args.Length == 4 ? args[3] : Path.Combine(DataDirectory, "settings.txt");
         try
         {
             if (!sync)

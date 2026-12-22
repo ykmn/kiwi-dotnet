@@ -96,7 +96,7 @@ internal static class Agent
 
     private static void RunAgent(string host, int port, bool screen)
     {
-        string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        string baseDir = Program.DataDirectory;
         string cachePath = Path.Combine(baseDir, "settings.txt");
         Settings settings = Program.Load(cachePath);
         if (settings == null) throw new IOException("No valid cached settings");

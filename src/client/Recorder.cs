@@ -29,7 +29,7 @@ internal static class Recorder
         string app = AppDomain.CurrentDomain.BaseDirectory;
         string ffmpeg = Path.Combine(app, "tools", "ffmpeg.exe");
         if (!File.Exists(ffmpeg)) throw new IOException("Local tools\\ffmpeg.exe is missing");
-        string outputDir = Path.Combine(app, "buffer");
+        string outputDir = Path.Combine(Program.DataDirectory, "buffer");
         Directory.CreateDirectory(outputDir);
         string output = Path.Combine(outputDir, (screen ? "screen-" : "synthetic-") + Guid.NewGuid().ToString("N") + ".mkv");
         string fps = settings.Fps.ToString("G29", CultureInfo.InvariantCulture);
@@ -80,7 +80,7 @@ internal static class Recorder
         string app = AppDomain.CurrentDomain.BaseDirectory;
         string ffmpeg = Path.Combine(app, "tools", "ffmpeg.exe");
         if (!File.Exists(ffmpeg)) throw new IOException("Local tools\\ffmpeg.exe is missing");
-        string queue = Path.Combine(app, "buffer");
+        string queue = Path.Combine(Program.DataDirectory, "buffer");
         if (!Directory.Exists(queue)) return;
         var originals = new System.Collections.Generic.List<string>(Directory.GetFiles(queue, "*.raw"));
         originals.AddRange(Directory.GetFiles(queue, "*.done"));
@@ -197,7 +197,7 @@ internal static class Recorder
         string app = AppDomain.CurrentDomain.BaseDirectory;
         string ffmpeg = Path.Combine(app, "tools", "ffmpeg.exe");
         if (!File.Exists(ffmpeg)) throw new IOException("Local tools\\ffmpeg.exe is missing");
-        string queue = Path.Combine(app, "buffer");
+        string queue = Path.Combine(Program.DataDirectory, "buffer");
         Directory.CreateDirectory(queue);
         Recover();
         string prefix = (screen ? "screen-" : "synthetic-") + Guid.NewGuid().ToString("N").Substring(0, 24) + "-";

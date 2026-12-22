@@ -1,28 +1,22 @@
 <Window x:Class="Kiwi.Server.UI.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Kiwi — управление записью" Height="700" Width="1080" MinHeight="520" MinWidth="980"
+        Title="Kiwi Server" Height="700" Width="1080" MinHeight="520" MinWidth="980"
         FontFamily="Segoe UI" FontSize="14">
-    <Grid>
-      <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <Border BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}" BorderThickness="0,0,1,0" Padding="16,24,12,16">
-        <StackPanel><TextBlock Text="Kiwi" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,24"/>
-          <TextBlock Text="Компьютеры" FontWeight="SemiBold" Padding="8" Background="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" Foreground="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
-          <Button Content="Хранилище…" Click="Storage_Click" HorizontalAlignment="Stretch" Margin="0,8,0,0"/>
-        </StackPanel>
-      </Border>
-    <Grid Grid.Column="1" Margin="24">
+    <TabControl x:Name="MainTabs" Margin="16">
+      <TabItem Header="Компьютеры">
+    <Grid Margin="8,16,8,8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <StackPanel Margin="0,0,0,20">
+        <StackPanel Margin="0,0,0,12">
             <TextBlock Text="Компьютеры" FontSize="26" FontWeight="SemiBold"/>
-            <TextBlock Text="Настройка записи для подключаемых компьютеров" Opacity="0.8" Margin="0,4,0,0"/>
+            <TextBlock Text="Настройка записи экрана для подключаемых компьютеров" Opacity="0.8" Margin="0,4,0,0"/>
         </StackPanel>
-        <Grid Grid.Row="1" Margin="0,0,0,16">
+        <Grid Grid.Row="1" Margin="0,0,0,8">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Text="Папка настроек" VerticalAlignment="Center" Margin="0,0,12,0"/>
-            <TextBox x:Name="DirectoryBox" Grid.Column="1" ToolTip="Папка настроек, указанная при запуске сервера"/>
+            <TextBox x:Name="DirectoryBox" Grid.Column="1" ToolTip="Папка хранения настроек"/>
             <Button Grid.Column="2" Content="Обзор…" Click="Browse_Click" Margin="8,0,0,0"/>
             <Button Grid.Column="3" Content="Обновить" Click="Refresh_Click" Margin="8,0,0,0"/>
         </Grid>
@@ -67,7 +61,7 @@
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <StackPanel><TextBlock x:Name="EditorTitle" Text="Выберите компьютер" FontSize="20" FontWeight="SemiBold"/><TextBlock Text="Настройки записи" Margin="0,8,0,0" Opacity="0.8"/></StackPanel>
                     <ScrollViewer x:Name="EditorScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
-                        <Grid x:Name="Editor" IsEnabled="False" Margin="0,16,0,0" HorizontalAlignment="Left">
+                        <Grid x:Name="Editor" IsEnabled="False" Margin="0,8,0,0" HorizontalAlignment="Left">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <TextBlock Text="Имя компьютера" VerticalAlignment="Center" Margin="0,0,12,8"/>
@@ -78,20 +72,25 @@
                             </ComboBox>
                             <TextBlock Grid.Row="2" Text="Битрейт, Мбит/с" VerticalAlignment="Center" Margin="0,0,12,8"/>
                             <ComboBox x:Name="BitrateBox" Grid.Row="2" Grid.Column="1" Width="260" MinHeight="32" HorizontalAlignment="Left" Margin="0,0,0,8" IsEditable="True" IsTextSearchEnabled="False" ToolTip="Ориентир для H.264 до 60 кадр/с; качество зависит от содержимого.">
-                                <ComboBoxItem Content="0.256 — 256 Кбит/с"/><ComboBoxItem Content="0.512 — 512 Кбит/с"/><ComboBoxItem Content="1.024 — 1024 Кбит/с"/>
-                                <ComboBoxItem Content="2 — 2 Мбит/с"/><ComboBoxItem Content="4 — 4 Мбит/с"/>
-                                <ComboBoxItem Content="6 — Full HD, низкое"/><ComboBoxItem Content="12 — Full HD, среднее"/><ComboBoxItem Content="17 — Full HD, высокое"/>
-                                <ComboBoxItem Content="8 — QHD, низкое"/><ComboBoxItem Content="21 — QHD, среднее"/><ComboBoxItem Content="34 — QHD, высокое"/>
+                                <ComboBoxItem Content="0.256 — 256 Кбит/с"/>
+                                <ComboBoxItem Content="0.512 — 512 Кбит/с"/>
+                                <ComboBoxItem Content="1.024 — 1024 Кбит/с"/>
+                                <ComboBoxItem Content="2 — 2 Мбит/с"/>
+                                <ComboBoxItem Content="4 — 4 Мбит/с"/>
+                                <ComboBoxItem Content="6 — 6 Мбит/с"/>
+                                <ComboBoxItem Content="8 — 8 Мбит/с"/>
+                                <ComboBoxItem Content="12 — 12 Мбит/с"/>
+                                <ComboBoxItem Content="17 — 17 Мбит/с"/>
                             </ComboBox>
-                            <TextBlock Grid.Row="3" Text="Фрагмент, минут" VerticalAlignment="Center" Margin="0,0,12,8"/>
+                            <TextBlock Grid.Row="3" Text="Длина фрагмента, мин." VerticalAlignment="Center" Margin="0,0,12,8"/>
                             <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
                                 <Button Content="−" Click="MinutesDown_Click" Width="32" Padding="0" ToolTip="Предыдущий делитель часа"/>
                                 <TextBox x:Name="MinutesBox" Width="80" Margin="4,0" HorizontalContentAlignment="Center"/>
                                 <Button Content="+" Click="MinutesUp_Click" Width="32" Padding="0" ToolTip="Следующий делитель часа"/>
                             </StackPanel>
+                            <TextBlock Grid.Row="5" Grid.ColumnSpan="2" Text="Длительность должна делить сутки без остатка. Клиент применит новую версию настроек при следующем обмене настройками." TextWrapping="Wrap" MaxWidth="450" HorizontalAlignment="Left" Opacity="0.8" Margin="0,0,0,12"/>
                             <CheckBox x:Name="RecordingBox" Grid.Row="4" Grid.Column="1" Content="Запись включена" Margin="0,0,0,12"/>
-                            <TextBlock Grid.Row="5" Grid.ColumnSpan="2" Text="Длительность должна делить сутки без остатка. Клиент применит новую версию настроек при следующем обмене." TextWrapping="Wrap" MaxWidth="450" HorizontalAlignment="Left" Opacity="0.8" Margin="0,0,0,12"/>
-                            <Button Grid.Row="6" Grid.Column="1" Content="Сохранить настройки" Click="Save_Click" HorizontalAlignment="Left"/>
+                            <Button Grid.Row="6" Grid.Column="1" Content="Сохранить настройки клиента" Click="Save_Click" HorizontalAlignment="Left"/>
                         </Grid>
                     </ScrollViewer>
                 </Grid>
@@ -109,5 +108,9 @@
             <TextBlock x:Name="StatusText" Margin="0,4,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
     </Grid>
-    </Grid>
+      </TabItem>
+      <TabItem Header="Хранилище">
+        <ContentControl x:Name="StorageHost"/>
+      </TabItem>
+    </TabControl>
 </Window>
