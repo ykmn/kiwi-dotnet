@@ -13,11 +13,12 @@ internal sealed class StorageWindow : Window
     private readonly TextBox days = new() { Text = "30", Width = 70, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock result = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
     private readonly Button clean = new() { Content = "Очистить сейчас", Margin = new Thickness(8, 0, 0, 0) };
+    private readonly CheckBox automatic = new() { Content = "Автоматическая очистка на сервере", Margin = new Thickness(0, 8, 0, 0) };
 
     public StorageWindow(string settingsDirectory)
     {
         this.settingsDirectory = settingsDirectory;
-        Title = "Хранилище записей"; Width = 600; Height = 410; MinWidth = 500; MinHeight = 350;
+        Title = "Хранилище записей"; Width = 620; Height = 500; MinWidth = 500; MinHeight = 400;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var panel = new StackPanel { Margin = new Thickness(24) };
         Content = panel;
@@ -28,12 +29,38 @@ internal sealed class StorageWindow : Window
         browse.Click += (_, _) => { var dialog = new OpenFolderDialog { Title = "Выберите папку записей сервера" }; if (dialog.ShowDialog(this) == true) path.Text = dialog.FolderName; };
         panel.Children.Add(new TextBlock { Text = "Срок хранения, дней (включая сегодня)" });
         panel.Children.Add(days);
-        panel.Children.Add(new TextBlock { Text = "Очистка запускается вручную; автоматическое расписание ещё не настроено.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 12) });
+        panel.Children.Add(automatic);
+        panel.Children.Add(new TextBlock { Text = "Сервер очищает свою папку записей при запуске и затем каждый час. Указанная выше папка используется только для оценки и ручной очистки.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
-        var estimate = new Button { Content = "Оценить" }; actions.Children.Add(estimate); actions.Children.Add(clean); panel.Children.Add(actions);
+        var estimate = new Button { Content = "Оценить" }; actions.Children.Add(estimate); actions.Children.Add(clean);
+        var save = new Button { Content = "Сохранить расписание", Margin = new Thickness(8, 0, 0, 0) }; actions.Children.Add(save); panel.Children.Add(actions);
         panel.Children.Add(result);
         estimate.Click += (_, _) => Estimate();
         clean.Click += async (_, _) => await Clean();
+        save.Click += (_, _) => SavePolicy();
+        try
+        {
+            int configured = RetentionPolicy.Read(settingsDirectory);
+            automatic.IsChecked = configured > 0;
+            if (configured > 0) days.Text = configured.ToString(CultureInfo.InvariantCulture);
+            string status = Path.Combine(settingsDirectory, ".cleanup-status");
+            if (File.Exists(status) && new FileInfo(status).Length <= 2048) result.Text = "Последняя автоматическая очистка: " + File.ReadAllText(status).Trim();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        { result.Text = "Не удалось прочитать расписание: " + ex.Message; }
+    }
+
+    private void SavePolicy()
+    {
+        try
+        {
+            int value = automatic.IsChecked == true ? Days() : 0;
+            if (value > 0 && MessageBox.Show(this, $"Включить автоматическое удаление записей старше {value} дней в папке записей запущенного сервера? Первая очистка может начаться сразу.", "Автоматическая очистка", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            RetentionPolicy.Save(settingsDirectory, value);
+            result.Text = value == 0 ? "Автоматическая очистка выключена." : "Расписание сохранено. Работающий обновлённый сервер применит его в течение 15 секунд.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { result.Text = "Не удалось сохранить расписание: " + ex.Message; }
     }
 
     private int Days()

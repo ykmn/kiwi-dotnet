@@ -54,6 +54,7 @@ var settingsDir = Path.GetFullPath(args.Length >= 3 ? args[2] : Path.Combine(App
 var recordingsDir = Path.GetFullPath(args.Length == 4 ? args[3] : Path.Combine(AppContext.BaseDirectory, "recordings"));
 Directory.CreateDirectory(recordingsDir);
 using (new FileStream(Path.Combine(recordingsDir, ".kiwi-storage.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite)) { }
+_ = Task.Run(() => RetentionScheduler.Run(settingsDir, recordingsDir));
 listener.Start();
 Console.WriteLine("LISTENING " + listener.LocalEndpoint);
 var slots = new SemaphoreSlim(32);
