@@ -77,6 +77,16 @@ internal static class Agent
 
     public static void Run(string host, int port, bool screen)
     {
+        bool created;
+        using (var mutex = new Mutex(true, @"Local\KiwiAgent", out created))
+        {
+            if (!created) throw new IOException("Agent already running in this session");
+            RunAgent(host, port, screen);
+        }
+    }
+
+    private static void RunAgent(string host, int port, bool screen)
+    {
         string baseDir = AppDomain.CurrentDomain.BaseDirectory;
         string cachePath = Path.Combine(baseDir, "settings.txt");
         Settings settings = Program.Load(cachePath);

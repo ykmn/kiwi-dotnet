@@ -128,6 +128,28 @@ internal static class Program
             try { Agent.Run(args[1], agentPort, args[3] == "screen"); return 0; }
             catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
         }
+        if (args.Length > 0 && args[0] == "install-autostart")
+        {
+            int autoPort;
+            if (args.Length != 4 || (args[3] != "synthetic" && args[3] != "screen") ||
+                !Int32.TryParse(args[2], out autoPort) || autoPort < 1 || autoPort > 65535)
+            {
+                Console.Error.WriteLine("Usage: Kiwi.Client install-autostart HOST PORT synthetic|screen");
+                return 2;
+            }
+            try { Autostart.Install(args[1], autoPort, args[3]); return 0; }
+            catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
+        }
+        if (args.Length > 0 && args[0] == "uninstall-autostart")
+        {
+            if (args.Length != 1)
+            {
+                Console.Error.WriteLine("Usage: Kiwi.Client uninstall-autostart");
+                return 2;
+            }
+            try { Autostart.Uninstall(); return 0; }
+            catch (Exception ex) { Console.Error.WriteLine("ERROR " + ex.Message); return 1; }
+        }
         if (args.Length > 0 && args[0] == "recover")
         {
             if (args.Length != 1)
