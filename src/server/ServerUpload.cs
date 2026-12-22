@@ -79,7 +79,7 @@ internal static class ServerUpload
         string key = id.ToString("N");
         string folder = Path.Combine(storage, fields[2], recorded.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         Directory.CreateDirectory(folder);
-        string targetPath = Path.Combine(folder, dated ? fields[2] + "-" + recorded.ToString("yyyy-MM-dd-HH-mm-ss", CultureInfo.InvariantCulture) + "-" + key + ".mkv" : key + ".mkv");
+        string targetPath = Path.Combine(folder, fields[2] + "-" + recorded.ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture) + "-" + key + ".mkv");
         string tempPath = Path.Combine(folder, key + "." + Guid.NewGuid().ToString("N") + ".part");
         try
         {

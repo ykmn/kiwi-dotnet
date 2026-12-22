@@ -12,8 +12,10 @@ internal sealed class ComputerViewModel(string name, string wire) : INotifyPrope
     private bool online;
     private bool recording;
     private bool animationsEnabled = SystemParameters.ClientAreaAnimation;
-    public Brush ConnectionBrush => online ? Brushes.Goldenrod : SystemColors.GrayTextBrush;
-    public Brush RecordingBrush => online && recording ? Brushes.ForestGreen : SystemColors.GrayTextBrush;
+    public bool IsOnline => online;
+    public bool IsRecording => online && recording;
+    public Brush ConnectionBrush => online ? Brushes.DeepSkyBlue : SystemColors.GrayTextBrush;
+    public Brush RecordingBrush => !online ? SystemColors.GrayTextBrush : recording ? Brushes.ForestGreen : Brushes.Firebrick;
     public bool PulseEnabled => online && recording && animationsEnabled;
     public string ConnectionText => online ? "Агент на связи" : "Нет свежих данных от агента";
     public string RecordingText => !online ? "Состояние записи неизвестно" : recording ? "Запись идёт" : "Запись не идёт";
@@ -27,7 +29,7 @@ internal sealed class ComputerViewModel(string name, string wire) : INotifyPrope
         online = connected;
         recording = active;
         animationsEnabled = animation;
-        foreach (string property in new[] { nameof(ConnectionBrush), nameof(RecordingBrush), nameof(PulseEnabled), nameof(ConnectionText), nameof(RecordingText), nameof(AccessibleStatus) })
+        foreach (string property in new[] { nameof(IsOnline), nameof(IsRecording), nameof(ConnectionBrush), nameof(RecordingBrush), nameof(PulseEnabled), nameof(ConnectionText), nameof(RecordingText), nameof(AccessibleStatus) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
     }
 }

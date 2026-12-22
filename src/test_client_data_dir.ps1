@@ -6,7 +6,7 @@ $oldData = $env:KIWI_DATA_DIR
 New-Item -ItemType Directory -Path (Join-Path $app 'tools'), $data | Out-Null
 try {
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-    $sources = @('client\Program.cs', 'client\Recorder.cs', 'client\Upload.cs', 'client\Agent.cs', 'client\Autostart.cs', 'Settings.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    $sources = @('client\Program.cs', 'client\Recorder.cs', 'client\Upload.cs', 'client\Agent.cs', 'client\Autostart.cs', 'client\ClientLog.cs', 'Settings.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
     $client = Join-Path $app 'Kiwi.Client.exe'
     & $compiler /nologo /target:exe /platform:x64 ("/out:" + $client) $sources
     if ($LASTEXITCODE -ne 0) { throw 'Client compilation failed' }

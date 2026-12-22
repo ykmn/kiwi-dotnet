@@ -83,6 +83,20 @@ try {
         }
         Write-Output ('PASS: H.264, {0} fps, {1} frames, correct timestamps' -f $case.Fps, $timestamps.Count)
     }
+    [System.IO.File]::WriteAllText($settings, "KIWI/1 SETTINGS 5 1 2000000 600 1 50`n", [System.Text.Encoding]::ASCII)
+    $scaled = Invoke-Tool $client 'record-synthetic 2'
+    Assert-True ($scaled.ExitCode -eq 0) ('Scaled recording failed: ' + $scaled.Error)
+    $scaledMatch = [regex]::Match($scaled.Output, '(?m)^RECORDED (.+?)\s*$')
+    Assert-True $scaledMatch.Success 'Scaled recording path missing.'
+    $dimensions = Invoke-Tool $ffprobe ('-v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "' + $scaledMatch.Groups[1].Value + '"')
+    Assert-True ($dimensions.ExitCode -eq 0 -and $dimensions.Output.Trim() -eq '160x90') ('Unexpected scaled dimensions: ' + $dimensions.Output + $dimensions.Error)
+    $segmented = Invoke-Tool $client 'record-synthetic-segments 2'
+    Assert-True ($segmented.ExitCode -eq 0) ('Scaled segmented recording failed: ' + $segmented.Error)
+    $segmentMatch = [regex]::Match($segmented.Output, '(?m)^CLOSED (.+?)\s*$')
+    Assert-True $segmentMatch.Success 'Scaled segment path missing.'
+    $segmentDimensions = Invoke-Tool $ffprobe ('-v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "' + $segmentMatch.Groups[1].Value + '"')
+    Assert-True ($segmentDimensions.ExitCode -eq 0 -and $segmentDimensions.Output.Trim() -eq '160x90') ('Unexpected segment dimensions: ' + $segmentDimensions.Output + $segmentDimensions.Error)
+    Write-Output 'PASS: 50% scaling produces 160x90 from 320x180'
     Write-Output 'PASS: recording test complete (synthetic video only)'
 } catch {
     [Console]::Error.WriteLine('FAIL: ' + $_.Exception.Message)

@@ -18,8 +18,8 @@ internal static class ServerController
         public string Recordings { get; set; }
     }
 
-    private static string RecordPath(string directory) => Path.Combine(Path.GetFullPath(directory), ".kiwi-server-process.json");
-    private static string StorageConfigPath(string directory) => Path.Combine(Path.GetFullPath(directory), ".kiwi-storage-path");
+    private static string RecordPath(string directory) => Path.Combine(AppPaths.Resolve(directory), ".kiwi-server-process.json");
+    private static string StorageConfigPath(string directory) => Path.Combine(AppPaths.Resolve(directory), ".kiwi-storage-path");
 
     public static string LoadStoragePath(string directory)
     {
@@ -32,8 +32,8 @@ internal static class ServerController
 
     public static void SaveStoragePath(string directory, string storage)
     {
-        directory = Path.GetFullPath(directory);
-        storage = Path.GetFullPath(storage);
+        directory = AppPaths.Resolve(directory);
+        storage = AppPaths.Resolve(storage);
         Directory.CreateDirectory(directory);
         string path = StorageConfigPath(directory);
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -82,9 +82,9 @@ internal static class ServerController
     {
         if (!IPAddress.TryParse(ip, out _)) throw new IOException("Укажите IP-адрес прослушивания, например 0.0.0.0.");
         if (!Int32.TryParse(portText, out int port) || port < 1 || port > 65535) throw new IOException("Укажите порт от 1 до 65535.");
-        executable = Path.GetFullPath(executable);
-        settingsDirectory = Path.GetFullPath(settingsDirectory);
-        recordingsDirectory = Path.GetFullPath(recordingsDirectory);
+        executable = AppPaths.Resolve(executable);
+        settingsDirectory = AppPaths.Resolve(settingsDirectory);
+        recordingsDirectory = AppPaths.Resolve(recordingsDirectory);
         if (!File.Exists(executable)) throw new IOException("Не найден файл сервера: " + executable);
         using (var existing = Find(settingsDirectory))
             if (existing != null) throw new IOException("Сервер уже запущен для этой папки настроек.");

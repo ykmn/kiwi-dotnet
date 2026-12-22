@@ -110,9 +110,9 @@ try {
     $arguments.ServerHost = '127.0.0.1'; $arguments.ServerPort = $serverPort
     $global:kiwiSkipPreflight = $false; $global:kiwiPackageCalls = 0
     try { & $installer @arguments; throw 'Missing server settings were accepted' }
-    catch { if ($_.Exception.Message -notmatch 'не вернул настройки') { throw } }
+    catch { if ($_.Exception.Message -notmatch 'не вернул настройки' -or $_.Exception.Message -notmatch 'KIWI/1 ERROR') { throw } }
     if ($global:kiwiPackageCalls -ne 1) { throw 'Installation continued without server settings' }
-    Set-Content -LiteralPath (Join-Path $settings ($env:COMPUTERNAME + '.txt')) -Value 'KIWI/1 SETTINGS 1 1 2000000 600 0'
+    Set-Content -LiteralPath (Join-Path $settings ($env:COMPUTERNAME + '.txt')) -Value 'KIWI/1 SETTINGS 1 1 2000000 600 0 50'
     $global:kiwiPackageCalls = 0
     Set-Content -LiteralPath (Join-Path $source 'Kiwi.Client.exe') -Value 'client-updated'
     $global:kiwiFailRegistration = $true

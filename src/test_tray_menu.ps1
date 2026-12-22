@@ -35,7 +35,7 @@ internal static class TrayMenuTest {
 '@ | Set-Content -LiteralPath $test -Encoding UTF8
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $exe = Join-Path $root 'TrayMenuTest.exe'
-    & $compiler /nologo /target:exe /main:TrayMenuTest /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ("/out:" + $exe) $test (Join-Path $PSScriptRoot 'client\Tray.cs') (Join-Path $PSScriptRoot 'Settings.cs')
+    & $compiler /nologo /target:exe /main:TrayMenuTest /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ("/out:" + $exe) $test (Join-Path $PSScriptRoot 'client\Tray.cs') (Join-Path $PSScriptRoot 'client\ClientLog.cs') (Join-Path $PSScriptRoot 'Settings.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Tray menu test compilation failed' }
     & $exe $root
     if ($LASTEXITCODE -ne 0) { throw 'Tray menu test failed' }

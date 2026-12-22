@@ -67,7 +67,22 @@ internal static class Program
 
     private static int Main(string[] args)
     {
-        Console.OutputEncoding = new UTF8Encoding(false);
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(false);
+            ClientLog.Initialize(DataDirectory);
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e) { ClientLog.Write("Необработанная ошибка клиента: " + e.ExceptionObject); };
+            ClientLog.CaptureConsole();
+            ClientLog.Write("Запуск клиента: " + String.Join(" ", args));
+            int result = Run(args);
+            ClientLog.Write("Завершение клиента, код " + result);
+            return result;
+        }
+        catch (Exception ex) { ClientLog.Write("Необработанная ошибка клиента: " + ex); return 1; }
+    }
+
+    private static int Run(string[] args)
+    {
         if (args.Length == 1 && args[0] == "--version")
         {
             object[] attributes = System.Reflection.Assembly.GetExecutingAssembly().GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false);

@@ -87,18 +87,9 @@ internal static class Agent
             bytes -= length;
             droppedFragments++;
             Console.Error.WriteLine("DROPPED " + path);
-            Log(baseDir, "DROPPED " + Path.GetFileName(path));
         }
         bufferFull = bytes > limit;
         if (bufferFull) lastError = "Buffer limit exceeded by unfinished or locked files";
-    }
-
-    private static void Log(string baseDir, string message)
-    {
-        string dir = Path.Combine(baseDir, "log");
-        Directory.CreateDirectory(dir);
-        string line = DateTimeOffset.Now.ToString("o", System.Globalization.CultureInfo.InvariantCulture) + " " + message + "\n";
-        File.AppendAllText(Path.Combine(dir, DateTime.Now.ToString("yyyy-MM-dd") + ".log"), line);
     }
 
     public static void Run(string host, int port, bool screen)
@@ -212,7 +203,6 @@ internal static class Agent
                         settings = received;
                         lastSync = "OK";
                         Console.WriteLine("SYNCED " + received.Wire);
-                        Log(baseDir, "SYNCED " + received.Wire);
                     }
                     else lastSync = "OK";
                 }
@@ -226,7 +216,7 @@ internal static class Agent
                 if (recorder != null && recorder.IsAlive &&
                     (!requested || bufferFull || (running != null &&
                     (running.Fps != settings.Fps || running.Bitrate != settings.Bitrate ||
-                     running.FragmentSeconds != settings.FragmentSeconds))))
+                     running.FragmentSeconds != settings.FragmentSeconds || running.ScalePercent != settings.ScalePercent))))
                 {
                     Recorder.StopRecording();
                     recorder.Join(30000);
@@ -238,7 +228,7 @@ internal static class Agent
                         lastError = "none";
                         Settings snapshot = new Settings { Generation = settings.Generation, Wire = settings.Wire,
                             Fps = settings.Fps, Bitrate = settings.Bitrate,
-                            FragmentSeconds = settings.FragmentSeconds, Recording = true };
+                            FragmentSeconds = settings.FragmentSeconds, ScalePercent = settings.ScalePercent, Recording = true };
                         running = snapshot;
                         recorder = new Thread(delegate()
                         {
@@ -248,7 +238,6 @@ internal static class Agent
                                 lastError = ex.Message;
                                 retryRecordingAfter = DateTime.UtcNow.AddSeconds(30);
                                 Console.Error.WriteLine("ERROR " + ex.Message);
-                                Log(baseDir, "ERROR " + ex.Message);
                             }
                         });
                         recorder.IsBackground = true;

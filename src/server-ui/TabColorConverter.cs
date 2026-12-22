@@ -10,8 +10,8 @@ internal sealed class TabColorConverter : IValueConverter
     {
         Color source = value is SolidColorBrush brush ? brush.Color : System.Windows.SystemColors.WindowColor;
         static byte Brighter(byte component) => (byte)Math.Min(255, Math.Round(component * 1.2, MidpointRounding.AwayFromZero));
-        Color color = Color.FromRgb(Brighter(source.R), Brighter(source.G), Brighter(source.B));
-        if (parameter as string != "text") return new SolidColorBrush(color);
+        Color color = parameter as string == "contrast" ? source : Color.FromRgb(Brighter(source.R), Brighter(source.G), Brighter(source.B));
+        if (parameter == null) return new SolidColorBrush(color);
         static double Linear(byte component)
         {
             double channel = component / 255.0;

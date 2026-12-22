@@ -15,9 +15,25 @@ internal static class Program
         {
             Directory.CreateDirectory(root);
             if (args.Contains("--fail-intentionally")) throw new InvalidOperationException("Intentional test failure");
+            var resolvePath = typeof(MainWindow).Assembly.GetType("Kiwi.Server.UI.AppPaths").GetMethod("Resolve");
+            string originalDirectory = Environment.CurrentDirectory;
+            try
+            {
+                Environment.CurrentDirectory = root;
+                string resolved = (string)resolvePath.Invoke(null, new object[] { @".\settings" });
+                if (!String.Equals(resolved, Path.Combine(AppContext.BaseDirectory, "settings"), StringComparison.OrdinalIgnoreCase)) throw new Exception("Relative paths depend on the working directory");
+            }
+            finally { Environment.CurrentDirectory = originalDirectory; }
+            string layoutRoot = Path.Combine(root, "layout");
+            Directory.CreateDirectory(Path.Combine(layoutRoot, "server"));
+            File.WriteAllText(Path.Combine(layoutRoot, "server", "Kiwi.Server.exe"), "test");
+            var packageRootMethod = typeof(MainWindow).GetMethod("PackageRoot", BindingFlags.Static | BindingFlags.NonPublic);
+            if (!String.Equals((string)packageRootMethod.Invoke(null, new object[] { layoutRoot }), layoutRoot, StringComparison.OrdinalIgnoreCase)) throw new Exception("New package paths not resolved from the UI directory");
+            if (!String.Equals((string)packageRootMethod.Invoke(null, new object[] { Path.Combine(layoutRoot, "server-ui") }), layoutRoot, StringComparison.OrdinalIgnoreCase)) throw new Exception("Old package layout no longer resolves");
             var application = new App();
             application.InitializeComponent();
             var window = new MainWindow();
+            var storageSource = (TextBox)typeof(MainWindow).GetField("storagePathSource", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
             T Control<T>(string name) where T : class => (T)window.FindName(name);
             void Invoke(string name) => typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
                 .Invoke(window, new object[] { window, new RoutedEventArgs() });
@@ -26,6 +42,14 @@ internal static class Program
             Invoke("Add_Click");
             Control<TextBox>("NameBox").Text = "TEST-PC";
             Control<ComboBox>("FpsBox").Text = "1,5";
+            if (!Control<TextBlock>("HourlySize").Text.Contains("900 МБ")) throw new Exception("Default hourly bitrate estimate is incorrect");
+            Control<ComboBox>("BitrateBox").SelectedIndex = 0;
+            if (!Control<TextBlock>("HourlySize").Text.Contains("115")) throw new Exception("Preset hourly estimate is incorrect");
+            Control<ComboBox>("BitrateBox").Text = "4";
+            if (!Control<TextBlock>("HourlySize").Text.Contains("ГБ")) throw new Exception("Typed hourly estimate is incorrect");
+            Control<ComboBox>("BitrateBox").Text = "ошибка";
+            if (Control<TextBlock>("HourlySize").Text != "") throw new Exception("Invalid bitrate has an estimate");
+            Control<ComboBox>("BitrateBox").Text = "2";
             Invoke("Save_Click");
             string path = Path.Combine(root, "TEST-PC.txt");
             if (File.ReadAllText(path).Trim() != "KIWI/1 SETTINGS 1 1.5 2000000 600 0") throw new Exception("Initial settings were not saved correctly");
@@ -35,11 +59,14 @@ internal static class Program
             var savePolicy = policyType.GetMethod("Save");
             if ((int)readPolicy.Invoke(null, new object[] { root }) != 0) throw new Exception("Automatic cleanup must be disabled by default");
             savePolicy.Invoke(null, new object[] { root, 30 });
-            var storagePanel = (UserControl)Activator.CreateInstance(storageType, new object[] { root, Control<TextBox>("ServerRecordings"), Control<StackPanel>("ServerFields") });
+            var storagePanel = (UserControl)Activator.CreateInstance(storageType, new object[] { root, storageSource, Control<StackPanel>("ServerFields") });
             Control<ContentControl>("StorageHost").Content = storagePanel;
             var tabs = Control<TabControl>("MainTabs");
             var computerTabs = Control<TabControl>("ComputerTabs");
-            if (tabs.Items.Count != 3 || ((TabItem)tabs.Items[2]).Header.ToString() != "Сервер" || computerTabs.Items.Count != 2 || ((TabItem)computerTabs.Items[0]).Header.ToString() != "Запись" || ((TabItem)computerTabs.Items[1]).Header.ToString() != "Статус" || Control<TextBox>("DeployTarget").Text != @"C:\ProgramData\KiwiClient") throw new Exception("Server/computer tabs or default installation path are incorrect");
+            if (tabs.Items.Count != 3 || ((TabItem)tabs.Items[0]).Header.ToString() != "Сервер" || ((TabItem)tabs.Items[1]).Header.ToString() != "Компьютеры" || ((TabItem)tabs.Items[2]).Header.ToString() != "Хранилище" || tabs.SelectedIndex != 0 || computerTabs.Items.Count != 2 || ((TabItem)computerTabs.Items[0]).Header.ToString() != "Запись" || ((TabItem)computerTabs.Items[1]).Header.ToString() != "Статус" || Control<TextBox>("DeployTarget").Text != @"C:\ProgramData\KiwiClient") throw new Exception("Server/computer tabs or default installation path are incorrect");
+            var applicationMark = Control<Image>("ApplicationMark");
+            if (applicationMark.Source == null || applicationMark.HorizontalAlignment != HorizontalAlignment.Right || applicationMark.IsHitTestVisible) throw new Exception($"Application icon is missing or positioned incorrectly: source={applicationMark.Source}, alignment={applicationMark.HorizontalAlignment}, hit={applicationMark.IsHitTestVisible}");
+            tabs.SelectedIndex = 1;
             if (!Control<StackPanel>("DeploymentPanel").IsEnabled) throw new Exception("Selected computer cannot be managed");
             if (args.Contains("--deployment-only"))
             {
@@ -68,7 +95,7 @@ internal static class Program
                     }
                     foreach (TabItem tab in tabs.Items.Cast<TabItem>().Concat(computerTabs.Items.Cast<TabItem>()))
                     {
-                        if (tab.Background is not SolidColorBrush background || tab.Foreground is not SolidColorBrush foreground) throw new Exception("Tab colours unavailable in " + mode);
+                        if (tab.Background is not SolidColorBrush background || tab.Template.FindName("TabHeader", tab) is not ContentPresenter header || header.GetValue(System.Windows.Documents.TextElement.ForegroundProperty) is not SolidColorBrush foreground) throw new Exception("Tab colours unavailable in " + mode);
                         if (window.Background is not SolidColorBrush windowBackground) throw new Exception("Window colour unavailable in " + mode);
                         static byte Brighter(byte c) => (byte)Math.Min(255, Math.Round(c * 1.2, MidpointRounding.AwayFromZero));
                         Color expected = tab.IsSelected ? Color.FromRgb(0x28, 0x71, 0x3e) : Color.FromRgb(Brighter(windowBackground.Color.R), Brighter(windowBackground.Color.G), Brighter(windowBackground.Color.B));
@@ -77,16 +104,41 @@ internal static class Program
                         double a = Luminance(background.Color), b = Luminance(foreground.Color);
                         if ((Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05) < 4.5) throw new Exception("Tab text contrast too low in " + mode);
                     }
+                    if (mode == "Light")
+                    {
+                        void CheckLabel(TextBlock label)
+                        {
+                            if (label.Foreground is not SolidColorBrush textBrush) throw new Exception("Label colour unavailable");
+                            double a = Luminance(((SolidColorBrush)window.Background).Color), b = Luminance(textBrush.Color);
+                            if ((Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05) < 4.5) throw new Exception("Light theme label contrast too low: " + label.Name + " " + textBrush.Color);
+                        }
+                        CheckLabel(Control<TextBlock>("EditorTitle"));
+                        CheckLabel(Control<TextBlock>("StatusText"));
+                        CheckLabel(Control<TextBlock>("InstallationStatus"));
+                        if (Control<TextBox>("DeployTarget").Foreground is not SolidColorBrush inputBrush || Luminance(inputBrush.Color) > 0.18) throw new Exception("Light theme input text is too light");
+                        tabs.SelectedIndex = 2;
+                        visual.UpdateLayout();
+                        var storageLabel = (TextBlock)storageType.GetField("result", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storagePanel);
+                        CheckLabel(storageLabel);
+                        tabs.SelectedIndex = 0;
+                        visual.UpdateLayout();
+                        CheckLabel(Control<TextBlock>("ServerStatus"));
+                        tabs.SelectedIndex = 1;
+                        visual.UpdateLayout();
+                    }
                 }
                 if (!lightBackground.HasValue || !darkBackground.HasValue || lightBackground == darkBackground) throw new Exception("Window background did not follow theme changes");
                 window.Resources.Remove("ApplicationBackgroundBrush");
                 var apply = typeof(MainWindow).GetMethod("ApplyDeploymentStatus", BindingFlags.Instance | BindingFlags.NonPublic);
                 apply.Invoke(window, new object[] { "Запущен" });
                 if (!Control<TextBlock>("InstallationStatus").Text.Contains("установлен") || !Control<TextBlock>("ProcessStatus").Text.Contains("запущен")) throw new Exception("Running status is not shown");
+                if (!Control<Button>("ClientToggleButton").IsEnabled || (string)Control<Button>("ClientToggleButton").Content != "Остановить клиент") throw new Exception("Running client toggle is incorrect");
                 apply.Invoke(window, new object[] { "Установлен, остановлен" });
                 if (!Control<TextBlock>("ProcessStatus").Text.Contains("остановлен")) throw new Exception("Stopped status is not shown");
+                if (!Control<Button>("ClientToggleButton").IsEnabled || (string)Control<Button>("ClientToggleButton").Content != "Запустить клиент" || !Equals(Control<System.Windows.Shapes.Ellipse>("ProcessIndicator").Fill, Brushes.Firebrick)) throw new Exception("Stopped client toggle or colour is incorrect");
                 apply.Invoke(window, new object[] { "Не установлен" });
                 if (!Control<TextBlock>("InstallationStatus").Text.Contains("не установлен")) throw new Exception("Missing status is not shown");
+                if (Control<Button>("ClientToggleButton").IsEnabled) throw new Exception("Missing client can be started");
                 Control<TextBox>("DeployTarget").Text = @"D:\KiwiClient";
                 if (!Control<TextBlock>("InstallationStatus").Text.Contains("не проверена")) throw new Exception("Changing the installation path retained a stale status");
                 var contentForStatus = (UIElement)window.Content;
@@ -123,9 +175,11 @@ internal static class Program
                 if (testPort == 0) throw new Exception("No test port available");
                 string serverSettings = Path.Combine(root, "managed-settings");
                 string serverRecordings = Path.Combine(root, "managed-recordings");
+                Directory.CreateDirectory(serverSettings);
+                File.WriteAllText(Path.Combine(serverSettings, "TECH-CONTROL.txt"), "KIWI/1 SETTINGS 10 1 1024000 600 1 50\n");
                 var deploymentStoragePath = (TextBox)storageType.GetField("path", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storagePanel);
                 deploymentStoragePath.Text = serverRecordings;
-                if (Control<TextBox>("ServerRecordings").Text != serverRecordings) throw new Exception("Storage selection did not reach server settings");
+                if (storageSource.Text != serverRecordings) throw new Exception("Storage selection did not reach server settings");
                 System.Diagnostics.Process managed = null;
                 try
                 {
@@ -133,8 +187,20 @@ internal static class Program
                     var startWork = Task.Run(async () => await (Task)startServer.Invoke(null, new object[] { serverExe, "127.0.0.1", testPort.ToString(), serverSettings, serverRecordings }));
                     if (!startWork.Wait(TimeSpan.FromSeconds(15))) throw new Exception("Server did not start");
                     if (!File.Exists(Path.Combine(serverRecordings, ".kiwi-storage.lock")) || (string)serverType.GetMethod("LoadStoragePath").Invoke(null, new object[] { serverSettings }) != serverRecordings) throw new Exception("Server did not use the selected storage directory");
+                    using (var settingsClient = new System.Net.Sockets.TcpClient("127.0.0.1", testPort))
+                    using (var stream = settingsClient.GetStream())
+                    {
+                        byte[] request = System.Text.Encoding.ASCII.GetBytes("KIWI/1 GET TECH-CONTROL\n");
+                        stream.Write(request);
+                        using var reader = new StreamReader(stream, System.Text.Encoding.ASCII);
+                        if (reader.ReadLine() != "KIWI/1 SETTINGS 10 1 1024000 600 1 50") throw new Exception("Server did not return selected computer settings with scaling");
+                    }
                     managed = (System.Diagnostics.Process)serverType.GetMethod("Find").Invoke(null, new object[] { serverSettings });
                     if (managed == null) throw new Exception("Started server was not found from its saved state");
+                    Control<TextBox>("DirectoryBox").Text = serverSettings;
+                    typeof(MainWindow).GetMethod("RefreshServerStatus", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, null);
+                    var serverIndicator = Control<System.Windows.Shapes.Ellipse>("ServerIndicator");
+                    if (!Equals(serverIndicator.Fill, Brushes.ForestGreen) || !Equals(serverIndicator.Tag, SystemParameters.ClientAreaAnimation)) throw new Exception("Server running indicator does not pulse correctly");
                     using var pendingClient = new System.Net.Sockets.TcpClient("127.0.0.1", testPort);
                     byte[] partial = System.Text.Encoding.ASCII.GetBytes("KIWI/1 ");
                     pendingClient.GetStream().Write(partial, 0, partial.Length);
@@ -146,6 +212,9 @@ internal static class Program
                     pendingClient.Close();
                     if (!stopWork.Wait(TimeSpan.FromSeconds(15)) || !managed.HasExited) throw new Exception("Server did not stop after the active connection completed");
                     if (serverType.GetMethod("Find").Invoke(null, new object[] { serverSettings }) != null) throw new Exception("Stopped server still appears active");
+                    typeof(MainWindow).GetMethod("RefreshServerStatus", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, null);
+                    if (!Equals(serverIndicator.Tag, false)) throw new Exception("Stopped server indicator is still pulsing");
+                    Control<TextBox>("DirectoryBox").Text = root;
                     if (serverType.GetMethod("SavedConfiguration").Invoke(null, new object[] { serverSettings }) == null) throw new Exception("Server settings were not retained after stopping");
                 }
                 finally
@@ -160,14 +229,24 @@ internal static class Program
                 Control<ListBox>("ComputerList").SelectedIndex = 1;
                 if (!Control<TextBlock>("InstallationStatus").Text.Contains("не проверена")) throw new Exception("Status from another computer was retained");
                 Control<ComboBox>("FpsBox").Text = "10";
-                Invoke("RecordingStart_Click");
+                string statusDirForToggle = Path.Combine(root, ".status");
+                Directory.CreateDirectory(statusDirForToggle);
+                string toggleStatusPath = Path.Combine(statusDirForToggle, "TEST-PC.txt");
+                File.WriteAllText(toggleStatusPath, "0\n");
+                typeof(MainWindow).GetMethod("RefreshIndicators", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, null);
+                if (!Control<Button>("RecordingToggleButton").IsEnabled || (string)Control<Button>("RecordingToggleButton").Content != "Старт записи") throw new Exception("Stopped recording toggle incorrect");
+                Invoke("RecordingToggle_Click");
                 if (File.ReadAllText(path).Trim() != "KIWI/1 SETTINGS 2 1.5 2000000 600 1" || Control<ComboBox>("FpsBox").Text != "10") throw new Exception("Recording start did not preserve saved settings or unsaved editor contents");
-                Invoke("RecordingStop_Click");
+                if (Control<Button>("RecordingToggleButton").IsEnabled) throw new Exception("Pending recording command can be repeated");
+                File.WriteAllText(toggleStatusPath, "1\n");
+                typeof(MainWindow).GetMethod("RefreshIndicators", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, null);
+                if (!Control<Button>("RecordingToggleButton").IsEnabled || (string)Control<Button>("RecordingToggleButton").Content != "Стоп записи") throw new Exception("Active recording toggle incorrect");
+                Invoke("RecordingToggle_Click");
                 if (File.ReadAllText(path).Trim() != "KIWI/1 SETTINGS 3 1.5 2000000 600 0") throw new Exception("Recording stop was not saved");
                 Console.WriteLine("PASS: tabs, contrast, live progress, server start and graceful stop, selection isolation");
                 return 0;
             }
-            tabs.SelectedIndex = 1;
+            tabs.SelectedIndex = 2;
             if (Control<ContentControl>("StorageHost").Content != storagePanel) throw new Exception("Storage is not hosted in the main window");
             var automatic = (CheckBox)storageType.GetField("automatic", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storagePanel);
             if (automatic.IsChecked != true) throw new Exception("Saved retention policy was not loaded");
@@ -175,18 +254,18 @@ internal static class Program
             if ((int)readPolicy.Invoke(null, new object[] { root }) != 0) throw new Exception("Automatic cleanup was not disabled");
             var storagePath = (TextBox)storageType.GetField("path", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storagePanel);
             storagePath.Text = root;
-            if (Control<TextBox>("ServerRecordings").Text != root) throw new Exception("Storage path did not update the server setting");
+            if (storageSource.Text != root) throw new Exception("Storage path did not update the server setting");
             Control<StackPanel>("ServerFields").IsEnabled = false;
             if (storagePath.IsEnabled) throw new Exception("Storage path can be changed while server settings are locked");
             Control<StackPanel>("ServerFields").IsEnabled = true;
             storageType.GetMethod("SaveStoragePath", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(storagePanel, null);
             var controllerType = typeof(MainWindow).Assembly.GetType("Kiwi.Server.UI.ServerController");
             if ((string)controllerType.GetMethod("LoadStoragePath").Invoke(null, new object[] { root }) != root) throw new Exception("Storage path was not saved");
-            if (!Control<TextBox>("ServerRecordings").IsReadOnly) throw new Exception("Server tab allows editing a second storage path");
-            Control<TextBox>("ServerRecordings").Text = Path.Combine(root, "another-path");
+            if (window.FindName("ServerRecordings") != null || window.FindName("ServerSettings") != null) throw new Exception("Server tab contains duplicate paths");
+            storageSource.Text = Path.Combine(root, "another-path");
             typeof(MainWindow).GetField("serverLoadedDirectory", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(window, null);
             typeof(MainWindow).GetMethod("RefreshServerStatus", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, null);
-            if (Control<TextBox>("ServerRecordings").Text != root || storagePath.Text != root) throw new Exception("Saved storage path was not restored consistently");
+            if (storageSource.Text != root || storagePath.Text != root) throw new Exception("Saved storage path was not restored consistently");
             storageType.GetMethod("Estimate", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(storagePanel, null);
             var storageResult = (TextBlock)storageType.GetField("result", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storagePanel);
             if (!storageResult.Text.Contains("Компьютеров: 1") || !storageResult.Text.Contains("Свободно на диске:")) throw new Exception("Storage estimate failed");
@@ -214,7 +293,7 @@ internal static class Program
                 if (storageScroll.ViewportHeight <= 0 || storageScroll.ScrollableHeight > 1 || storageScroll.ScrollableWidth > 1)
                     throw new Exception($"Storage tab does not fit in {mode} theme");
             }
-            tabs.SelectedIndex = 0;
+            tabs.SelectedIndex = 1;
             string statusDir = Path.Combine(root, ".status");
             Directory.CreateDirectory(statusDir);
             string statusPath = Path.Combine(statusDir, "TEST-PC.txt");
@@ -226,7 +305,7 @@ internal static class Program
             if (!Control<TextBlock>("DetailsText").Text.Contains("4096 байт") || !Control<TextBlock>("DetailsText").Text.Contains("Версия настроек: 2")) throw new Exception("Detailed agent status was not displayed");
             if (Status("ConnectionText") != "Агент на связи" || Status("RecordingText") != "Запись идёт") throw new Exception("Fresh status was not displayed");
             object selected = Control<ListBox>("ComputerList").SelectedItem;
-            if (!Equals(selected.GetType().GetProperty("ConnectionBrush").GetValue(selected), Brushes.Goldenrod) ||
+            if (!Equals(selected.GetType().GetProperty("ConnectionBrush").GetValue(selected), Brushes.DeepSkyBlue) ||
                 !Equals(selected.GetType().GetProperty("RecordingBrush").GetValue(selected), Brushes.ForestGreen) ||
                 (bool)selected.GetType().GetProperty("PulseEnabled").GetValue(selected) != SystemParameters.ClientAreaAnimation)
                 throw new Exception("Status colors or animation preference are incorrect");
@@ -249,11 +328,13 @@ internal static class Program
             File.WriteAllText(statusPath, "0\n");
             RefreshIndicators();
             if ((bool)selected.GetType().GetProperty("PulseEnabled").GetValue(selected) ||
-                !Equals(selected.GetType().GetProperty("RecordingBrush").GetValue(selected), SystemColors.GrayTextBrush))
+                !Equals(selected.GetType().GetProperty("RecordingBrush").GetValue(selected), Brushes.Firebrick) ||
+                !Equals(Control<System.Windows.Shapes.Ellipse>("ConnectionIndicator").Fill, Brushes.DeepSkyBlue) || !Equals(Control<System.Windows.Shapes.Ellipse>("RecordingIndicator").Fill, Brushes.Firebrick))
                 throw new Exception("Inactive recording still appears active");
             File.SetLastWriteTimeUtc(statusPath, DateTime.UtcNow.AddMinutes(-1));
             RefreshIndicators();
             if (Status("RecordingText") != "Состояние записи неизвестно") throw new Exception("Stale status was shown as current");
+            if (!Equals(selected.GetType().GetProperty("RecordingBrush").GetValue(selected), SystemColors.GrayTextBrush) || Control<Button>("RecordingToggleButton").IsEnabled) throw new Exception("Unknown recording status did not disable toggle or show gray");
             if (!Control<TextBlock>("DetailsText").Text.Contains("недоступны")) throw new Exception("Stale details were shown as current");
             Control<ComboBox>("BitrateBox").Text = "3";
             Control<CheckBox>("RecordingBox").IsChecked = true;
@@ -268,10 +349,16 @@ internal static class Program
             Invoke("Clone_Click");
             if (Control<TextBox>("NameBox").Text != "TEST-PC-Copy") throw new Exception("Clone name was not filled in");
             string copy = Path.Combine(root, "TEST-PC-Copy.txt");
-            if (File.ReadAllText(copy).Trim() != "KIWI/1 SETTINGS 1 2 4000000 600 0") throw new Exception("Clone was not created immediately");
+            if (Control<TextBox>("NameBox").IsReadOnly || File.Exists(copy)) throw new Exception("Clone name cannot be edited or was saved prematurely");
+            Control<TextBox>("NameBox").Text = "TEST-PC-New";
+            if (Control<TextBox>("NameBox").Text != "TEST-PC-New") throw new Exception("Clone name did not change");
+            Control<TextBox>("NameBox").Text = "TEST-PC-Copy";
+            Invoke("Save_Click");
+            if (File.ReadAllText(copy).Trim() != "KIWI/1 SETTINGS 1 2 4000000 600 0") throw new Exception("Clone was not saved correctly");
             Invoke("Refresh_Click");
             Control<ListBox>("ComputerList").SelectedIndex = 1;
             Invoke("Clone_Click");
+            Invoke("Save_Click");
             if (!Control<TextBlock>("StatusText").Text.Contains("уже существует") || File.ReadAllText(copy).Trim() != "KIWI/1 SETTINGS 1 2 4000000 600 0")
                 throw new Exception("Existing clone was overwritten or not reported");
             Invoke("Refresh_Click");
@@ -308,6 +395,23 @@ internal static class Program
                 string[] fields = File.ReadAllText(copy).Trim().Split(' ');
                 if (fields[4] != expectedRates[i].ToString()) throw new Exception("Universal bitrate preset was not saved correctly");
             }
+            var scaleBox = Control<ComboBox>("ScaleBox");
+            string[] scalePresets = { "10%", "20%", "25%", "30%", "40%", "50%", "60%", "70%", "75%", "100%" };
+            if (!scaleBox.IsEditable || !scaleBox.Items.Cast<ComboBoxItem>().Select(item => item.Content.ToString()).SequenceEqual(scalePresets)) throw new Exception("Scale presets are incorrect");
+            scaleBox.SelectedIndex = 5;
+            Invoke("Save_Click");
+            if (!File.ReadAllText(copy).Trim().EndsWith(" 50")) throw new Exception("Scale was not saved");
+            scaleBox.Text = "0";
+            Invoke("Save_Click");
+            if (!Control<TextBlock>("StatusText").Text.Contains("Масштаб") || !File.ReadAllText(copy).Trim().EndsWith(" 50")) throw new Exception("Invalid scale was accepted");
+            scaleBox.Text = "37%";
+            Invoke("Save_Click");
+            if (!File.ReadAllText(copy).Trim().EndsWith(" 37")) throw new Exception("Custom scale was not saved");
+            string copyStatus = Path.Combine(statusDir, "TEST-PC-Copy.txt");
+            File.WriteAllText(copyStatus, "0\n");
+            RefreshIndicators();
+            Invoke("RecordingToggle_Click");
+            if (!File.ReadAllText(copy).Trim().EndsWith(" 1 37")) throw new Exception("Recording action lost saved scale");
             string recordings = Path.Combine(root, "recordings");
             Directory.CreateDirectory(recordings);
             string recording = Path.Combine(recordings, "keep.mkv");

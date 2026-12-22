@@ -54,14 +54,30 @@ internal static class Tray
     [STAThread]
     private static int Main(string[] args)
     {
+        try
+        {
+            dataDirectory = Environment.GetEnvironmentVariable("KIWI_DATA_DIR");
+            if (String.IsNullOrEmpty(dataDirectory)) dataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kiwi");
+            ClientLog.Initialize(dataDirectory);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e) { ClientLog.Write("Ошибка интерфейса клиента: " + e.Exception); };
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e) { ClientLog.Write("Необработанная ошибка клиента: " + e.ExceptionObject); };
+            ClientLog.Write("Запуск клиента в трее");
+            int result = Run(args);
+            ClientLog.Write("Завершение клиента в трее, код " + result);
+            return result;
+        }
+        catch (Exception ex) { ClientLog.Write("Ошибка запуска клиента в трее: " + ex); return 1; }
+    }
+
+    private static int Run(string[] args)
+    {
         int port;
-        if (args.Length != 2 || !System.Text.RegularExpressions.Regex.IsMatch(args[0], @"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$") || !Int32.TryParse(args[1], out port) || port < 1 || port > 65535) return 2;
+        if (args.Length != 2 || !System.Text.RegularExpressions.Regex.IsMatch(args[0], @"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$") || !Int32.TryParse(args[1], out port) || port < 1 || port > 65535) { ClientLog.Write("Неверные параметры сервера при запуске клиента."); return 2; }
         bool created;
         using (var mutex = new Mutex(true, @"Local\KiwiTray", out created))
         {
-            if (!created) return 1;
-            dataDirectory = Environment.GetEnvironmentVariable("KIWI_DATA_DIR");
-            if (String.IsNullOrEmpty(dataDirectory)) dataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kiwi");
+            if (!created) { ClientLog.Write("Клиент уже запущен в этой сессии."); return 1; }
             Directory.CreateDirectory(dataDirectory);
             Environment.SetEnvironmentVariable("KIWI_DATA_DIR", dataDirectory);
             Application.EnableVisualStyles();
@@ -77,17 +93,17 @@ internal static class Tray
             var menu = CreateMenu(versionValue, delegate
             {
                 if (exiting || agent == null) return;
-                if (MessageBox.Show("Выйти из клиента? Запись экрана будет остановлена.", "Киви Клиент", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                 try
                 {
                     if (agent.HasExited) { context.ExitThread(); return; }
                     using (var signal = EventWaitHandle.OpenExisting(@"Global\KiwiAgentStop-" + agent.SessionId)) signal.Set();
+                    ClientLog.Write("Запрошен выход из клиента; запись экрана останавливается.");
                     exiting = true;
                     exitDeadline = DateTime.UtcNow.AddSeconds(90);
                     exitClient.Enabled = startRecording.Enabled = stopRecording.Enabled = false;
                     icon.Text = "Kiwi" + versionText + ": остановка";
                 }
-                catch (Exception ex) { MessageBox.Show("Не удалось штатно остановить клиент: " + ex.Message, "Киви Клиент", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+                catch (Exception ex) { ClientLog.Write("Не удалось штатно остановить клиент: " + ex); }
             });
             menu.Opening += delegate { if (!exiting) RefreshMenu(Path.Combine(dataDirectory, "status.txt")); };
             icon.Text = "Kiwi" + versionText + ": запуск клиента";
@@ -122,7 +138,7 @@ internal static class Tray
                     agent = Process.Start(new ProcessStartInfo(client, "agent " + arguments + " screen") { UseShellExecute = false, CreateNoWindow = true });
                     if (agent == null) throw new IOException("Не удалось запустить клиент.");
                 }
-                catch (Exception ex) { error = ex.Message; }
+                catch (Exception ex) { error = ex.Message; ClientLog.Write("Ошибка запуска клиента: " + ex); }
                 finally { Volatile.Write(ref starting, 0); }
             });
             timer.Interval = 1000;
@@ -132,23 +148,21 @@ internal static class Tray
                 if (error != null)
                 {
                     timer.Stop();
-                    MessageBox.Show(error, "Kiwi", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     context.ExitThread();
                 }
                 else if (agent == null || agent.HasExited)
                 {
                     timer.Stop();
                     if (agent != null && agent.ExitCode != 0)
-                        MessageBox.Show("Клиент завершился с ошибкой. Проверьте соединение и настройки на сервере.", "Kiwi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        ClientLog.Write("Клиент завершился с ошибкой, код " + agent.ExitCode + ". Проверьте соединение и настройки на сервере.");
                     context.ExitThread();
                 }
                 else if (exiting)
                 {
                     if (DateTime.UtcNow >= exitDeadline)
                     {
-                        exiting = false;
-                        exitClient.Enabled = true;
-                        MessageBox.Show("Клиент ещё завершает запись или передачу. Подождите и повторите выход.", "Киви Клиент", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        exitDeadline = DateTime.MaxValue;
+                        ClientLog.Write("Клиент ещё завершает запись или передачу; ожидание продолжается.");
                     }
                 }
                 else { exitClient.Enabled = true; icon.Text = "Kiwi" + versionText + ": клиент запущен"; RefreshMenu(Path.Combine(dataDirectory, "status.txt")); }
@@ -183,8 +197,8 @@ internal static class Tray
             pendingRecording = enabled;
             pendingUntil = DateTime.UtcNow.AddSeconds(45);
             RefreshMenu(Path.Combine(dataDirectory, "status.txt"));
-            icon.ShowBalloonTip(2000, "Kiwi", enabled ? "Запись запрошена" : "Остановка записи запрошена", ToolTipIcon.Info);
+            ClientLog.Write(enabled ? "Запрошен запуск записи из трея." : "Запрошена остановка записи из трея.");
         }
-        catch (Exception ex) { MessageBox.Show(ex.Message, "Kiwi: ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        catch (Exception ex) { ClientLog.Write("Не удалось изменить состояние записи: " + ex); }
     }
 }

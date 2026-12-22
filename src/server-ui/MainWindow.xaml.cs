@@ -22,21 +22,33 @@ public partial class MainWindow : Window
     private int serverDisplayedId;
     private string serverLoadedDirectory;
     private int deploymentVersion;
+    private bool? remoteClientRunning;
+    private bool? pendingRecording;
+    private DateTime pendingRecordingUntil;
+    private readonly TextBox storagePathSource = new();
     private readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    internal static string PackageRoot(string baseDirectory)
+    {
+        return File.Exists(Path.Combine(baseDirectory, "server", "Kiwi.Server.exe"))
+            ? Path.GetFullPath(baseDirectory) : Path.GetFullPath(Path.Combine(baseDirectory, ".."));
+    }
 
     public MainWindow()
     {
         InitializeComponent();
         Title = "Kiwi Server " + (Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "—");
         DeployServer.Text = Environment.MachineName;
-        DeployPackage.Text = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "client"));
+        string packageRoot = PackageRoot(AppContext.BaseDirectory);
+        bool newLayout = String.Equals(Path.TrimEndingDirectorySeparator(packageRoot), Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase);
+        DeployPackage.Text = newLayout ? @".\client" : Path.Combine(packageRoot, "client");
         var args = Environment.GetCommandLineArgs();
         string localSettings = Path.Combine(AppContext.BaseDirectory, "settings");
-        string portableServer = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "server"));
-        ServerExecutable.Text = Path.Combine(portableServer, "Kiwi.Server.exe");
-        ServerRecordings.Text = Path.Combine(portableServer, "recordings");
-        string defaultSettings = !Directory.Exists(localSettings) && File.Exists(Path.Combine(portableServer, "Kiwi.Server.exe"))
-            ? Path.Combine(portableServer, "settings") : localSettings;
+        string portableServer = Path.Combine(packageRoot, "server");
+        ServerExecutable.Text = newLayout ? @".\server\Kiwi.Server.exe" : Path.Combine(portableServer, "Kiwi.Server.exe");
+        storagePathSource.Text = newLayout ? @".\server\recordings" : Path.Combine(portableServer, "recordings");
+        string defaultSettings = !newLayout && !Directory.Exists(localSettings) && File.Exists(Path.Combine(portableServer, "Kiwi.Server.exe"))
+            ? Path.Combine(portableServer, "settings") : @".\settings";
         DirectoryBox.Text = args.Length > 1 ? args[1] : defaultSettings;
         RefreshList();
         statusTimer.Tick += (_, _) => { RefreshIndicators(); RefreshServerStatus(); };
@@ -60,20 +72,30 @@ public partial class MainWindow : Window
     {
         string requested = Settings.TryParse(computer.Wire, out var settings) ? (settings.Recording ? "вкл." : "выкл.") + $" (версия {settings.Generation})" : "неизвестно";
         DetailsText.Text = "Настройки сервера: " + requested + "\n" + SettingsRepository.ReadDetails(loadedDirectory, computer.Name, DateTime.UtcNow);
-        LiveStatus.Text = computer.ConnectionText + " · " + computer.RecordingText;
+        ConnectionStatus.Text = computer.ConnectionText;
+        RecordingStatus.Text = computer.RecordingText;
+        ConnectionIndicator.Fill = computer.ConnectionBrush;
+        RecordingIndicator.Fill = computer.RecordingBrush;
+        if (pendingRecording.HasValue && computer.IsOnline && (pendingRecording.Value == computer.IsRecording || DateTime.UtcNow >= pendingRecordingUntil)) pendingRecording = null;
+        if (RecordingToggleButton != null)
+        {
+            RecordingToggleButton.Content = computer.IsRecording ? "Стоп записи" : "Старт записи";
+            RecordingToggleButton.IsEnabled = computer.IsOnline && !pendingRecording.HasValue;
+            RecordingToggleButton.ToolTip = !computer.IsOnline ? "Нет свежих данных о записи." : pendingRecording.HasValue ? "Ожидается применение предыдущей команды." : null;
+        }
     }
 
     private void RefreshList(string select = null)
     {
         try
         {
-            string directory = Path.GetFullPath(DirectoryBox.Text.Trim());
+            string directory = AppPaths.Resolve(DirectoryBox.Text);
             var computers = new List<ComputerViewModel>();
             foreach (var entry in SettingsRepository.Load(directory))
                 computers.Add(new ComputerViewModel(entry.Name, entry.Wire));
             loadedDirectory = directory;
             if (StorageHost.Content is not StoragePanel storage || !String.Equals(storage.SettingsDirectory, directory, StringComparison.OrdinalIgnoreCase))
-                StorageHost.Content = new StoragePanel(directory, ServerRecordings, ServerFields);
+                StorageHost.Content = new StoragePanel(directory, storagePathSource, ServerFields);
             ComputerList.ItemsSource = computers;
             RefreshIndicators();
             ComputerList.SelectedItem = computers.FirstOrDefault(c => String.Equals(c.Name, select, StringComparison.OrdinalIgnoreCase));
@@ -99,14 +121,18 @@ public partial class MainWindow : Window
         if (DeploymentPanel != null) DeploymentPanel.IsEnabled = false;
         ResetDeploymentStatus();
         ClearDeploymentProgress();
-        if (LiveStatus != null) LiveStatus.Text = "Выберите компьютер";
+        pendingRecording = null;
+        if (ConnectionStatus != null) ConnectionStatus.Text = "Выберите компьютер";
+        if (RecordingStatus != null) RecordingStatus.Text = "Состояние записи неизвестно";
+        if (ConnectionIndicator != null) ConnectionIndicator.Fill = RecordingIndicator.Fill = SystemColors.GrayTextBrush;
+        if (RecordingToggleButton != null) RecordingToggleButton.IsEnabled = false;
         creating = false;
         Editor.IsEnabled = false;
         CloneButton.IsEnabled = false;
         DeleteButton.IsEnabled = false;
         EditorTitle.Text = "Выберите компьютер";
         DetailsText.Text = "Выберите компьютер";
-        NameBox.Text = FpsBox.Text = BitrateBox.Text = MinutesBox.Text = "";
+        NameBox.Text = FpsBox.Text = BitrateBox.Text = MinutesBox.Text = ScaleBox.Text = "";
         RecordingBox.IsChecked = false;
     }
 
@@ -114,6 +140,7 @@ public partial class MainWindow : Window
     {
         if (ComputerList.SelectedItem is not ComputerViewModel computer) { ClearEditor(); return; }
         selected = computer;
+        pendingRecording = null;
         deploymentVersion++;
         ResetDeploymentStatus();
         ClearDeploymentProgress();
@@ -130,13 +157,14 @@ public partial class MainWindow : Window
             FpsBox.Text = settings.Fps.ToString("G29", CultureInfo.InvariantCulture);
             BitrateBox.Text = (settings.Bitrate / 1000000m).ToString("G29", CultureInfo.InvariantCulture);
             MinutesBox.Text = (settings.FragmentSeconds / 60m).ToString("G29", CultureInfo.InvariantCulture);
+            ScaleBox.Text = settings.ScalePercent.ToString(CultureInfo.InvariantCulture) + "%";
             CloneButton.IsEnabled = true;
             RecordingBox.IsChecked = settings.Recording;
             StatusText.Text = $"Версия настроек: {settings.Generation}.";
         }
         else
         {
-            FpsBox.Text = BitrateBox.Text = MinutesBox.Text = "";
+            FpsBox.Text = BitrateBox.Text = MinutesBox.Text = ScaleBox.Text = "";
             CloneButton.IsEnabled = false;
             RecordingBox.IsChecked = false;
             StatusText.Text = "Файл настроек повреждён или имеет неизвестный формат. Исправление через интерфейс отключено.";
@@ -159,6 +187,7 @@ public partial class MainWindow : Window
         FpsBox.Text = "1";
         BitrateBox.Text = "2";
         MinutesBox.Text = "10";
+        ScaleBox.Text = "100%";
         RecordingBox.IsChecked = false;
         NameBox.Focus();
         StatusText.Text = "Укажите точное имя компьютера Windows.";
@@ -168,11 +197,11 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (loadedDirectory == null || !String.Equals(Path.GetFullPath(DirectoryBox.Text.Trim()), loadedDirectory, StringComparison.OrdinalIgnoreCase))
+            if (loadedDirectory == null || !String.Equals(AppPaths.Resolve(DirectoryBox.Text), loadedDirectory, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Папка изменилась. Нажмите «Обновить».");
             string name = NameBox.Text.Trim();
             long generation = SettingsRepository.Save(loadedDirectory, name, creating, selected?.Wire,
-                FpsBox.Text, BitrateBox.Text, MinutesBox.Text, RecordingBox.IsChecked == true);
+                FpsBox.Text, BitrateBox.Text, MinutesBox.Text, RecordingBox.IsChecked == true, ScaleBox.Text);
             RefreshList(name);
             StatusText.Text = $"Настройки для {name} сохранены. Версия {generation}.";
         }
@@ -194,8 +223,11 @@ public partial class MainWindow : Window
         FpsBox.Text = settings.Fps.ToString("G29", CultureInfo.InvariantCulture);
         BitrateBox.Text = (settings.Bitrate / 1000000m).ToString("G29", CultureInfo.InvariantCulture);
         MinutesBox.Text = (settings.FragmentSeconds / 60m).ToString("G29", CultureInfo.InvariantCulture);
+        ScaleBox.Text = settings.ScalePercent.ToString(CultureInfo.InvariantCulture) + "%";
         RecordingBox.IsChecked = settings.Recording;
-        Save_Click(sender, e);
+        NameBox.Focus();
+        NameBox.SelectAll();
+        StatusText.Text = "Укажите имя нового компьютера и сохраните настройки.";
     }
 
     private void Delete_Click(object sender, RoutedEventArgs e)
@@ -212,7 +244,7 @@ public partial class MainWindow : Window
         if (target == null || loadedDirectory == null) return;
         try
         {
-            if (!String.Equals(Path.GetFullPath(DirectoryBox.Text.Trim()), loadedDirectory, StringComparison.OrdinalIgnoreCase)) throw new IOException("Папка изменилась. Обновите список.");
+            if (!String.Equals(AppPaths.Resolve(DirectoryBox.Text), loadedDirectory, StringComparison.OrdinalIgnoreCase)) throw new IOException("Папка изменилась. Обновите список.");
             SettingsRepository.Delete(loadedDirectory, target.Name, target.Wire);
             RefreshList();
             StatusText.Text = $"Настройки компьютера {target.Name} удалены. Записи сохранены.";
@@ -244,12 +276,26 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) == true) { DirectoryBox.Text = dialog.FolderName; RefreshList(); }
     }
 
+    private void BrowseServerExecutable_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Выберите файл сервера Kiwi", Filter = "Приложения (*.exe)|*.exe|Все файлы (*.*)|*.*", CheckFileExists = true };
+        try { string current = AppPaths.Resolve(ServerExecutable.Text); if (File.Exists(current)) dialog.FileName = current; }
+        catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException) { }
+        if (dialog.ShowDialog(this) == true) ServerExecutable.Text = dialog.FileName;
+    }
+
+    private void BrowseClientPackage_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = "Выберите папку пакета клиента", Multiselect = false };
+        if (dialog.ShowDialog(this) == true) DeployPackage.Text = dialog.FolderName;
+    }
+
     private void RefreshServerStatus()
     {
         if (serverBusy || ServerStatus == null || String.IsNullOrWhiteSpace(DirectoryBox.Text)) return;
         try
         {
-            string directory = Path.GetFullPath(DirectoryBox.Text.Trim());
+            string directory = AppPaths.Resolve(DirectoryBox.Text);
             if (!String.Equals(serverLoadedDirectory, directory, StringComparison.OrdinalIgnoreCase))
             {
                 var saved = ServerController.SavedConfiguration(directory);
@@ -258,14 +304,14 @@ public partial class MainWindow : Window
                     ServerExecutable.Text = saved.Value.Executable;
                     ServerAddress.Text = saved.Value.Address;
                     ServerPort.Text = saved.Value.Port.ToString(CultureInfo.InvariantCulture);
-                    ServerRecordings.Text = saved.Value.Recordings;
+                    storagePathSource.Text = saved.Value.Recordings;
                 }
                 if (!ServerController.Details(directory).HasValue)
-                    ServerRecordings.Text = ServerController.LoadStoragePath(directory) ?? ServerRecordings.Text;
+                    storagePathSource.Text = ServerController.LoadStoragePath(directory) ?? storagePathSource.Text;
                 serverLoadedDirectory = directory;
                 serverDisplayedId = 0;
             }
-            var details = ServerController.Details(DirectoryBox.Text.Trim());
+            var details = ServerController.Details(directory);
             bool running = details.HasValue;
             if (running && serverDisplayedId != details.Value.Id)
             {
@@ -273,7 +319,7 @@ public partial class MainWindow : Window
                 ServerExecutable.Text = server.Executable;
                 ServerAddress.Text = server.Address;
                 ServerPort.Text = server.Port.ToString(CultureInfo.InvariantCulture);
-                ServerRecordings.Text = server.Recordings;
+                storagePathSource.Text = server.Recordings;
                 serverDisplayedId = server.Id;
             }
             if (!running) serverDisplayedId = 0;
@@ -281,6 +327,7 @@ public partial class MainWindow : Window
             bool listening = running && ServerController.PortInUse(details.Value.Port);
             ServerStatus.Text = running ? listening ? $"Сервер запущен · PID {details.Value.Id}" : "Процесс работает, порт не прослушивается; возможно, сервер завершает передачи" : occupied ? "Порт занят; процесс не управляется из этого интерфейса" : "Сервер остановлен";
             ServerIndicator.Fill = listening ? Brushes.ForestGreen : running || occupied ? Brushes.DarkOrange : SystemColors.GrayTextBrush;
+            ServerIndicator.Tag = listening && SystemParameters.ClientAreaAnimation;
             ServerStartButton.IsEnabled = !running && !occupied;
             ServerStopButton.IsEnabled = running;
             ServerFields.IsEnabled = !running;
@@ -291,6 +338,7 @@ public partial class MainWindow : Window
         {
             ServerStatus.Text = "Не удалось определить состояние сервера: " + ex.Message;
             ServerIndicator.Fill = Brushes.Firebrick;
+            ServerIndicator.Tag = false;
             ServerStartButton.IsEnabled = ServerStopButton.IsEnabled = false;
         }
     }
@@ -307,9 +355,9 @@ public partial class MainWindow : Window
         ServerMessage.Text = "Проверяем настройки и ожидаем открытия порта.";
         try
         {
-            if (loadedDirectory == null || !String.Equals(Path.GetFullPath(DirectoryBox.Text.Trim()), loadedDirectory, StringComparison.OrdinalIgnoreCase))
+            if (loadedDirectory == null || !String.Equals(AppPaths.Resolve(DirectoryBox.Text), loadedDirectory, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Папка настроек изменилась. Обновите список компьютеров перед запуском.");
-            await ServerController.Start(ServerExecutable.Text.Trim(), ServerAddress.Text.Trim(), ServerPort.Text.Trim(), loadedDirectory, ServerRecordings.Text.Trim());
+            await ServerController.Start(ServerExecutable.Text.Trim(), ServerAddress.Text.Trim(), ServerPort.Text.Trim(), loadedDirectory, storagePathSource.Text);
             DeployPort.Text = ServerPort.Text.Trim();
             ServerMessage.Text = "Сервер запущен. Для подключения клиентов проверьте доступность порта с их компьютеров.";
         }
@@ -364,6 +412,8 @@ public partial class MainWindow : Window
     private void ResetDeploymentStatus()
     {
         if (InstallationStatus == null || ProcessStatus == null || DeployStatus == null) return;
+        remoteClientRunning = null;
+        if (ClientToggleButton != null) { ClientToggleButton.Content = "Запустить клиент"; ClientToggleButton.IsEnabled = false; ClientToggleButton.ToolTip = "Сначала проверьте состояние клиента."; }
         InstallationStatus.Text = "Установка: не проверена";
         ProcessStatus.Text = "Клиент: состояние неизвестно";
         InstallationIndicator.Fill = ProcessIndicator.Fill = SystemColors.GrayTextBrush;
@@ -379,20 +429,30 @@ public partial class MainWindow : Window
                 InstallationStatus.Text = "Установка: клиент установлен";
                 ProcessStatus.Text = "Клиент: запущен";
                 InstallationIndicator.Fill = ProcessIndicator.Fill = Brushes.ForestGreen;
+                remoteClientRunning = true;
                 break;
             case "Установлен, остановлен":
                 InstallationStatus.Text = "Установка: клиент установлен";
                 ProcessStatus.Text = "Клиент: остановлен";
                 InstallationIndicator.Fill = Brushes.ForestGreen;
+                ProcessIndicator.Fill = Brushes.Firebrick;
+                remoteClientRunning = false;
                 break;
             case "Не установлен":
                 InstallationStatus.Text = "Установка: клиент не установлен";
                 ProcessStatus.Text = "Клиент: не запущен";
+                InstallationIndicator.Fill = ProcessIndicator.Fill = Brushes.Firebrick;
                 break;
             default:
                 InstallationStatus.Text = "Установка: ошибка проверки";
                 InstallationIndicator.Fill = Brushes.Firebrick;
                 break;
+        }
+        if (ClientToggleButton != null)
+        {
+            ClientToggleButton.IsEnabled = remoteClientRunning.HasValue;
+            ClientToggleButton.Content = remoteClientRunning == true ? "Остановить клиент" : "Запустить клиент";
+            ClientToggleButton.ToolTip = remoteClientRunning.HasValue ? null : "Проверьте установку и состояние клиента.";
         }
     }
 
@@ -423,6 +483,7 @@ public partial class MainWindow : Window
         int version = deploymentVersion;
         string directory = DeployTarget.Text.Trim();
         remoteStatusChecking = true;
+        ResetDeploymentStatus();
         InstallationStatus.Text = "Установка: проверка через WinRM…";
         try
         {
@@ -474,7 +535,7 @@ public partial class MainWindow : Window
             string result;
             if (action == "install")
                 result = await RunDeployment("install-remote.ps1", Progress, "-ReportProgress", "-ComputerName", computer, "-TargetDirectory", target,
-                    "-ClientDirectory", DeployPackage.Text.Trim(),
+                    "-ClientDirectory", AppPaths.Resolve(DeployPackage.Text),
                     "-ServerHost", DeployServer.Text.Trim(), "-ServerPort", DeployPort.Text.Trim());
             else result = await RunDeployment("manage-remote.ps1", null, "-ComputerName", computer, "-TargetDirectory", target, "-Action", action);
             string status = result;
@@ -513,8 +574,10 @@ public partial class MainWindow : Window
 
     private async void DeployStatus_Click(object sender, RoutedEventArgs e) => await Deploy("status");
     private async void DeployInstall_Click(object sender, RoutedEventArgs e) => await Deploy("install");
-    private async void DeployStart_Click(object sender, RoutedEventArgs e) => await Deploy("start");
-    private async void DeployStop_Click(object sender, RoutedEventArgs e) => await Deploy("stop");
+    private async void ClientToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (remoteClientRunning.HasValue) await Deploy(remoteClientRunning.Value ? "stop" : "start");
+    }
     private async void DeployUninstall_Click(object sender, RoutedEventArgs e) => await Deploy("uninstall");
 
     private void SetRecording(bool enabled)
@@ -522,15 +585,17 @@ public partial class MainWindow : Window
         if (selected == null || loadedDirectory == null) return;
         try
         {
-            if (!String.Equals(Path.GetFullPath(DirectoryBox.Text.Trim()), loadedDirectory, StringComparison.OrdinalIgnoreCase)) throw new IOException("Папка настроек изменилась. Обновите список компьютеров.");
+            if (!String.Equals(AppPaths.Resolve(DirectoryBox.Text), loadedDirectory, StringComparison.OrdinalIgnoreCase)) throw new IOException("Папка настроек изменилась. Обновите список компьютеров.");
             if (!Settings.TryParse(selected.Wire, out var settings)) throw new IOException("Настройки компьютера повреждены. Обновите список.");
             long generation = SettingsRepository.Save(loadedDirectory, selected.Name, false, selected.Wire,
                 settings.Fps.ToString("G29", CultureInfo.InvariantCulture),
                 (settings.Bitrate / 1000000m).ToString("G29", CultureInfo.InvariantCulture),
-                (settings.FragmentSeconds / 60m).ToString("G29", CultureInfo.InvariantCulture), enabled);
+                (settings.FragmentSeconds / 60m).ToString("G29", CultureInfo.InvariantCulture), enabled, settings.ScalePercent.ToString(CultureInfo.InvariantCulture));
             selected.UpdateWire(File.ReadAllText(Path.Combine(loadedDirectory, selected.Name + ".txt")).TrimEnd('\r', '\n'));
             deploymentVersion++;
             RecordingBox.IsChecked = enabled;
+            pendingRecording = enabled;
+            pendingRecordingUntil = DateTime.UtcNow.AddSeconds(45);
             UpdateDetails(selected);
             DeployStatus.Text = (enabled ? "Запуск" : "Остановка") + $" записи запрошены, версия настроек {generation}. Клиент обычно получит её в течение 2 секунд при доступном сервере.";
         }
@@ -538,7 +603,9 @@ public partial class MainWindow : Window
         { DeployStatus.Text = "Не удалось изменить запись: " + ex.Message; }
     }
 
-    private void RecordingStart_Click(object sender, RoutedEventArgs e) => SetRecording(true);
-    private void RecordingStop_Click(object sender, RoutedEventArgs e) => SetRecording(false);
+    private void RecordingToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (selected != null && selected.IsOnline && !pendingRecording.HasValue) SetRecording(!selected.IsRecording);
+    }
 
 }

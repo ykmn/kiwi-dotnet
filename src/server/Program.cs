@@ -57,7 +57,10 @@ if ((args.Length < 2 || args.Length > 4) || !IPAddress.TryParse(args[0], out var
 }
 
 var listener = new TcpListener(address, port);
-var settingsDir = Path.GetFullPath(args.Length >= 3 ? args[2] : Path.Combine(AppContext.BaseDirectory, "settings"));
+string parentDirectory = Directory.GetParent(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))?.FullName;
+string defaultSettingsDirectory = parentDirectory != null && File.Exists(Path.Combine(parentDirectory, "Kiwi.Server.UI.exe"))
+    ? Path.Combine(parentDirectory, "settings") : Path.Combine(AppContext.BaseDirectory, "settings");
+var settingsDir = Path.GetFullPath(args.Length >= 3 ? args[2] : defaultSettingsDirectory);
 var recordingsDir = Path.GetFullPath(args.Length == 4 ? args[3] : Path.Combine(AppContext.BaseDirectory, "recordings"));
 Directory.CreateDirectory(recordingsDir);
 using (new FileStream(Path.Combine(recordingsDir, ".kiwi-storage.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite)) { }

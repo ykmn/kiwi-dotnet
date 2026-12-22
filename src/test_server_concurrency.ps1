@@ -52,7 +52,7 @@ try {
     }
     if ((Send-Dated) -ne "KIWI/1 STORED $datedId $hash") { throw 'Dated upload failed' }
     if ((Send-Dated) -ne "KIWI/1 STORED $datedId $hash") { throw 'Dated retry failed' }
-    $expected = Join-Path $store ("TEST\2020-12-31\TEST-2020-12-31-23-59-58-$datedId.mkv")
+    $expected = Join-Path $store ("TEST\2020-12-31\TEST-20201231-2359-$datedId.mkv")
     if (!(Test-Path -LiteralPath $expected)) { throw 'Recording date was not retained' }
     if (@(Get-ChildItem $store -Filter ("*-$datedId.mkv") -Recurse).Count -ne 1) { throw 'Dated retry created a duplicate' }
     Write-Output 'PASS: concurrent requests, recording date and retry across dates'

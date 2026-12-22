@@ -5,6 +5,18 @@ using System.IO;
 
 internal static class Recorder
 {
+    private static string VideoFilter(Settings settings, bool screen)
+    {
+        string filter = screen && settings.Fps < 1 ? "fps=" + settings.Fps.ToString("G29", CultureInfo.InvariantCulture) + ":round=up" : "";
+        if (settings.ScalePercent != 100)
+        {
+            string scale = settings.ScalePercent.ToString(CultureInfo.InvariantCulture);
+            if (filter.Length > 0) filter += ",";
+            filter += "scale=w=max(2\\,trunc(iw*" + scale + "/200)*2):h=max(2\\,trunc(ih*" + scale + "/200)*2)";
+        }
+        return (filter.Length > 0 ? " -vf \"" + filter + "\"" : "") +
+            (screen && settings.Fps < 1 ? " -fps_mode passthrough" : "");
+    }
     private static string FragmentPath(string queue, string prefix, string id, string source)
     {
         string started = File.GetCreationTime(source).ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
@@ -38,7 +50,7 @@ internal static class Recorder
         string frames = Decimal.Ceiling(settings.Fps * seconds).ToString(CultureInfo.InvariantCulture);
         string source = screen ? "-f gdigrab -framerate " + (settings.Fps < 1 ? "5" : fps) + " -draw_mouse 1 -i desktop" :
             "-f lavfi -i testsrc2=size=320x180:rate=" + fps;
-        string filter = screen && settings.Fps < 1 ? " -vf fps=" + fps + ":round=up -fps_mode passthrough" : "";
+        string filter = VideoFilter(settings, screen);
         string arguments = "-hide_banner -loglevel error -nostdin -n " + source + filter +
             " -frames:v " + frames +
             " -an -c:v libx264 -preset ultrafast -pix_fmt yuv420p -b:v " + bitrate + " -maxrate " + bitrate +
@@ -208,7 +220,7 @@ internal static class Recorder
         string frames = Decimal.Ceiling(settings.Fps * seconds).ToString(CultureInfo.InvariantCulture);
         string source = screen ? "-f gdigrab -framerate " + (settings.Fps < 1 ? "5" : fps) + " -draw_mouse 1 -i desktop" :
             (seconds == 0 || host != null ? "-re " : "") + "-f lavfi -i testsrc2=size=320x180:rate=" + fps;
-        string filter = screen && settings.Fps < 1 ? " -vf fps=" + fps + ":round=up -fps_mode passthrough" : "";
+        string filter = VideoFilter(settings, screen);
         string arguments = "-hide_banner -loglevel error " + (seconds == 0 ? "" : "-nostdin ") + "-y " + source + filter +
             (seconds == 0 ? "" : " -frames:v " + frames) +
             " -an -c:v libx264 -preset ultrafast" + (seconds == 0 || host != null ? " -tune zerolatency" : "") + " -pix_fmt yuv420p -b:v " + bitrate + " -maxrate " + bitrate +

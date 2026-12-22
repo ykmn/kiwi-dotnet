@@ -6,6 +6,12 @@ namespace Kiwi.Server.UI;
 
 internal static class SettingsRepository
 {
+    public static bool TryParseBitrate(string text, out decimal rate)
+    {
+        string value = (text ?? "").Split('—')[0].Trim().Replace(',', '.');
+        return decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out rate) &&
+            rate > 0 && rate <= 1000 && rate * 1000000m == decimal.Truncate(rate * 1000000m);
+    }
     public static string ReadDetails(string directory, string name, DateTime now)
     {
         try
@@ -24,7 +30,7 @@ internal static class SettingsRepository
                 "\nЗапрошено / работает: " + State(Get("recording_requested")) + " / " + State(Get("recording_active")) +
                 "\nОчередь: " + Get("queue_files") + " файлов, " + Get("queue_bytes") + " байт" +
                 "\nВозраст: " + Get("oldest_fragment_seconds") + " с; потери: " + Get("dropped_fragments") +
-                "\nОшибка: " + Get("last_error");
+                "\nПоследняя ошибка: " + Get("last_error");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -56,7 +62,7 @@ internal static class SettingsRepository
         }
     }
 
-    public static long Save(string directory, string name, bool creating, string originalWire, string fpsText, string rateText, string minutesText, bool recording)
+    public static long Save(string directory, string name, bool creating, string originalWire, string fpsText, string rateText, string minutesText, bool recording, string scaleText)
     {
         if (name.Length is < 1 or > 63 || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '-' || c == '_'))
             throw new IOException("Имя должно содержать от 1 до 63 латинских букв, цифр, дефисов или подчёркиваний.");
@@ -74,15 +80,18 @@ internal static class SettingsRepository
             if (!Settings.TryParse(current, out var old) || old.Generation == Int64.MaxValue) throw new IOException("Невозможно увеличить версию настроек.");
             generation = old.Generation + 1;
         }
-        rateText = rateText.Split('—')[0].Trim().Replace(',', '.');
-        if (!decimal.TryParse(rateText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var rate) || rate <= 0 || rate > 1000 || rate * 1000000m != decimal.Truncate(rate * 1000000m))
+        if (!TryParseBitrate(rateText, out var rate))
             throw new IOException("Введите битрейт от 0,000001 до 1000 Мбит/с.");
         if (!decimal.TryParse(minutesText.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var minutes) || minutes <= 0 || minutes > 1440)
             throw new IOException("Введите длительность от одной секунды до 1440 минут.");
         decimal seconds = minutes * 60m;
         decimal roundedSeconds = decimal.Round(seconds, 0, MidpointRounding.AwayFromZero);
         if (Math.Abs(seconds - roundedSeconds) > 0.000001m) throw new IOException("Длительность должна составлять целое число секунд.");
-        string wire = $"KIWI/1 SETTINGS {generation} {fpsText.Trim().Replace(',', '.')} {(long)(rate * 1000000m)} {roundedSeconds.ToString(CultureInfo.InvariantCulture)} {(recording ? 1 : 0)}";
+        string scaleValue = scaleText.Trim();
+        if (scaleValue.EndsWith("%", StringComparison.Ordinal)) scaleValue = scaleValue.Substring(0, scaleValue.Length - 1).Trim();
+        if (!int.TryParse(scaleValue, NumberStyles.None, CultureInfo.InvariantCulture, out int scale) || scale < 1 || scale > 100)
+            throw new IOException("Масштаб записи должен быть целым числом от 1 до 100%.");
+        string wire = $"KIWI/1 SETTINGS {generation} {fpsText.Trim().Replace(',', '.')} {(long)(rate * 1000000m)} {roundedSeconds.ToString(CultureInfo.InvariantCulture)} {(recording ? 1 : 0)}" + (scale == 100 ? "" : " " + scale.ToString(CultureInfo.InvariantCulture));
         if (!Settings.TryParse(wire, out var parsed))
             throw new IOException("Проверьте значения: FPS 0,2–60; длительность должна делить сутки без остатка.");
         Directory.CreateDirectory(directory);

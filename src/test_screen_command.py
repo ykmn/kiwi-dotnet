@@ -10,7 +10,7 @@ compiler = pathlib.Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.
 with tempfile.TemporaryDirectory(prefix='kiwi-screen-command-') as name:
     app = pathlib.Path(name)
     client = app / 'Kiwi.Client.exe'
-    shutil.copy2(root / 'client/Kiwi.Client.exe', client)
+    shutil.copy2(pathlib.Path(os.environ.get('KIWI_TEST_CLIENT', root / 'client/Kiwi.Client.exe')), client)
     tools = app / 'tools'
     tools.mkdir()
     source = app / 'fake.cs'
@@ -32,6 +32,11 @@ with tempfile.TemporaryDirectory(prefix='kiwi-screen-command-') as name:
         if fps == '0.2':
             assert argument('-vf') == 'fps=0.2:round=up'
         assert pathlib.Path(args[-1]).parent == app / 'buffer' and pathlib.Path(args[-1]).name.startswith('screen-')
+    config.write_text('KIWI/1 SETTINGS 2 0.2 2000000 600 1 50\n', encoding='ascii')
+    result = subprocess.run([str(client), 'record-screen', '10'], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    args = (tools / 'arguments.txt').read_text().splitlines()
+    assert args[args.index('-vf') + 1] == r'fps=0.2:round=up,scale=w=max(2\,trunc(iw*50/200)*2):h=max(2\,trunc(ih*50/200)*2)'
     config.write_text('KIWI/1 SETTINGS 2 1 2000000 600 0\n', encoding='ascii')
     result = subprocess.run([str(client), 'record-screen', '10'], capture_output=True, text=True, timeout=10)
     assert result.returncode != 0 and 'Recording disabled' in result.stderr
