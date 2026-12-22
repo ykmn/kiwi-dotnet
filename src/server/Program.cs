@@ -73,10 +73,28 @@ while (true)
         using var stream = client.GetStream();
         var buffer = new List<byte>();
         int value = -1;
-        while (buffer.Count < 256 && (value = stream.ReadByte()) != -1 && value != '\n')
+        while (buffer.Count < 2048 && (value = stream.ReadByte()) != -1 && value != '\n')
             buffer.Add((byte)value);
         var line = Encoding.ASCII.GetString(buffer.ToArray()).TrimEnd('\r');
         var parts = line.Split(' ');
+        if (value == '\n' && parts.Length == 4 && parts[0] == "KIWI/1" && parts[1] == "DETAIL" &&
+            parts[3].Length is > 0 and <= 63 && parts[3].All(c => char.IsAsciiLetterOrDigit(c) || c == '-' || c == '_'))
+        {
+            try
+            {
+                byte[] detail = Convert.FromBase64String(parts[2]);
+                if (detail.Length > 1200) throw new FormatException();
+                string statusDir = Path.Combine(settingsDir, ".status");
+                Directory.CreateDirectory(statusDir);
+                string path = Path.Combine(statusDir, parts[3] + ".detail");
+                string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try { File.WriteAllBytes(temp, detail); File.Move(temp, path, true); }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
+                stream.Write(Encoding.ASCII.GetBytes("KIWI/1 OK\n"));
+            }
+            catch (FormatException) { stream.Write(Encoding.ASCII.GetBytes("KIWI/1 ERROR\n")); }
+            return;
+        }
         if (value == '\n' && parts.Length == 4 && parts[0] == "KIWI/1" && parts[1] == "STATUS" &&
             (parts[2] == "0" || parts[2] == "1") && parts[3].Length is > 0 and <= 63 &&
             parts[3].All(c => char.IsAsciiLetterOrDigit(c) || c == '-' || c == '_'))

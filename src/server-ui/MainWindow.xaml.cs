@@ -33,6 +33,13 @@ public partial class MainWindow : Window
             var status = SettingsRepository.ReadStatus(loadedDirectory, computer.Name, DateTime.UtcNow);
             computer.SetStatus(status.Connected, status.Recording);
         }
+        if (selected != null) UpdateDetails(selected);
+    }
+
+    private void UpdateDetails(ComputerViewModel computer)
+    {
+        string requested = Settings.TryParse(computer.Wire, out var settings) ? (settings.Recording ? "вкл." : "выкл.") + $" (версия {settings.Generation})" : "неизвестно";
+        DetailsText.Text = "Настройки сервера: " + requested + "\n" + SettingsRepository.ReadDetails(loadedDirectory, computer.Name, DateTime.UtcNow);
     }
 
     private void RefreshList(string select = null)
@@ -68,6 +75,7 @@ public partial class MainWindow : Window
         CloneButton.IsEnabled = false;
         DeleteButton.IsEnabled = false;
         EditorTitle.Text = "Выберите компьютер";
+        DetailsText.Text = "Выберите компьютер";
         NameBox.Text = FpsBox.Text = BitrateBox.Text = MinutesBox.Text = "";
         RecordingBox.IsChecked = false;
     }
@@ -76,6 +84,7 @@ public partial class MainWindow : Window
     {
         if (ComputerList.SelectedItem is not ComputerViewModel computer) { ClearEditor(); return; }
         selected = computer;
+        UpdateDetails(computer);
         creating = false;
         Editor.IsEnabled = true;
         EditorTitle.Text = computer.Name;
@@ -197,5 +206,11 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFolderDialog { Title = "Выберите папку настроек сервера", Multiselect = false };
         if (dialog.ShowDialog(this) == true) { DirectoryBox.Text = dialog.FolderName; RefreshList(); }
+    }
+
+    private void Storage_Click(object sender, RoutedEventArgs e)
+    {
+        if (loadedDirectory == null) { StatusText.Text = "Сначала выберите доступную папку настроек."; return; }
+        new StorageWindow(loadedDirectory) { Owner = this }.ShowDialog();
     }
 }

@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Settings.cs" Link="Settings.cs" />
+    <Compile Include="..\server\StorageCleanup.cs" Link="StorageCleanup.cs" />
   </ItemGroup>
 </Project>

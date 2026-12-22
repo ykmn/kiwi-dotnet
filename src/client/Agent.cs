@@ -148,6 +148,16 @@ internal static class Agent
                 {
                     string response = Program.Exchange(host, port, "STATUS " + (Recorder.IsRecording ? "1" : "0"));
                     if (response != "KIWI/1 OK") throw new IOException("Status not accepted");
+                    // Extended status is optional: older servers continue to receive the heartbeat.
+                    string statusPath = Path.Combine(baseDir, "status.txt");
+                    if (File.Exists(statusPath))
+                    {
+                        string detail = File.ReadAllText(statusPath);
+                        if (detail.Length > 700) detail = detail.Substring(0, 700);
+                        byte[] payload = System.Text.Encoding.UTF8.GetBytes(detail);
+                        if (payload.Length <= 1200)
+                            Program.Exchange(host, port, "DETAIL " + Convert.ToBase64String(payload));
+                    }
                 }
                 catch (Exception ex) { Console.Error.WriteLine("STATUS " + ex.Message); }
         });

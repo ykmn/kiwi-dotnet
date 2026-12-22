@@ -6,6 +6,31 @@ namespace Kiwi.Server.UI;
 
 internal static class SettingsRepository
 {
+    public static string ReadDetails(string directory, string name, DateTime now)
+    {
+        try
+        {
+            var heartbeat = new FileInfo(Path.Combine(directory, ".status", name + ".txt"));
+            if (!heartbeat.Exists) return "Нет сообщений от агента";
+            string seen = heartbeat.LastWriteTime.ToString("g", CultureInfo.CurrentCulture);
+            var detail = new FileInfo(Path.Combine(directory, ".status", name + ".detail"));
+            string prefix = "Последний сигнал: " + seen;
+            if (!detail.Exists || detail.Length > 1200 || (now - detail.LastWriteTimeUtc).TotalSeconds > 15 || (now - heartbeat.LastWriteTimeUtc).TotalSeconds > 15)
+                return prefix + "\nПодробные данные недоступны";
+            var fields = File.ReadAllLines(detail.FullName).Select(line => line.Split(new[] { ": " }, 2, StringSplitOptions.None)).Where(pair => pair.Length == 2).GroupBy(pair => pair[0]).ToDictionary(group => group.Key, group => group.Last()[1]);
+            string Get(string key) => fields.TryGetValue(key, out var value) ? value : "—";
+            string State(string value) => value == "1" ? "вкл." : value == "0" ? "выкл." : "—";
+            return prefix + "\nВерсия настроек: " + Get("generation") +
+                "\nЗапрошено / работает: " + State(Get("recording_requested")) + " / " + State(Get("recording_active")) +
+                "\nОчередь: " + Get("queue_files") + " файлов, " + Get("queue_bytes") + " байт" +
+                "\nВозраст: " + Get("oldest_fragment_seconds") + " с; потери: " + Get("dropped_fragments") +
+                "\nОшибка: " + Get("last_error");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return "Состояние недоступно: " + ex.Message;
+        }
+    }
     public static IEnumerable<(string Name, string Wire)> Load(string directory)
     {
         if (!Directory.Exists(directory)) yield break;

@@ -38,6 +38,13 @@ try {
         throw "Status $expected not received"
     }
     Wait-Status '0'
+    $detail = Join-Path $settings ('.status\' + $env:COMPUTERNAME + '.detail')
+    for ($i = 0; $i -lt 100 -and !(Test-Path -LiteralPath $detail); $i++) { Start-Sleep -Milliseconds 100 }
+    if (!(Test-Path -LiteralPath $detail)) { throw 'Detailed status not received' }
+    $detailText = Get-Content -Raw -LiteralPath $detail
+    foreach ($field in @('generation:', 'recording_requested:', 'recording_active:', 'queue_files:', 'queue_bytes:', 'last_error:')) {
+        if (!$detailText.Contains($field)) { throw "Missing status field: $field" }
+    }
     Set-Content -LiteralPath $settingsFile -Value 'KIWI/1 SETTINGS 2 1 200000 4 1'
     Wait-Status '1'
     Set-Content -LiteralPath $settingsFile -Value 'KIWI/1 SETTINGS 3 1 200000 4 0'

@@ -1,0 +1,25 @@
+param([string]$Destination = (Join-Path $PSScriptRoot '..\artifacts\portable'))
+$ErrorActionPreference = 'Stop'
+$destinationPath = [IO.Path]::GetFullPath($Destination)
+if (Test-Path -LiteralPath $destinationPath) { throw "Destination already exists: $destinationPath" }
+$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$ffmpeg = Join-Path $PSScriptRoot 'client\tools\ffmpeg.exe'
+if (!(Test-Path -LiteralPath $compiler)) { throw 'Framework C# compiler not found' }
+if (!(Test-Path -LiteralPath $ffmpeg)) { throw 'client\tools\ffmpeg.exe is required' }
+New-Item -ItemType Directory -Path $destinationPath | Out-Null
+$serverPath = Join-Path $destinationPath 'server'
+$uiPath = Join-Path $destinationPath 'server-ui'
+$clientPath = Join-Path $destinationPath 'client'
+New-Item -ItemType Directory -Path $clientPath | Out-Null
+& dotnet publish (Join-Path $PSScriptRoot 'server\Kiwi.Server.csproj') -c Release -r win-x64 --self-contained true -o $serverPath
+if ($LASTEXITCODE -ne 0) { throw 'Server publication failed; package is incomplete' }
+& dotnet publish (Join-Path $PSScriptRoot 'server-ui\Kiwi.Server.UI.csproj') -c Release -r win-x64 --self-contained true -o $uiPath
+if ($LASTEXITCODE -ne 0) { throw 'UI publication failed; package is incomplete' }
+$sources = @('client\Program.cs', 'client\Recorder.cs', 'client\Upload.cs', 'client\Agent.cs', 'client\Autostart.cs', 'Settings.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+& $compiler /nologo /target:exe /platform:x64 ("/win32icon:" + (Join-Path $PSScriptRoot '..\icons\kiwi.ico')) ("/out:" + (Join-Path $clientPath 'Kiwi.Client.exe')) $sources
+if ($LASTEXITCODE -ne 0) { throw 'Client compilation failed; package is incomplete' }
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'client\tools') -Destination $clientPath -Recurse
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'client\test-recording.ps1') -Destination $clientPath
+Write-Output "Built package: $destinationPath"
+Write-Output 'Client requires .NET Framework and an FFmpeg build compatible with the target Windows version.'
+Write-Output 'Confirm FFmpeg redistribution and licenses before distribution.'

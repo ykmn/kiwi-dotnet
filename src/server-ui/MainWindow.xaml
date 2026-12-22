@@ -8,6 +8,7 @@
       <Border BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}" BorderThickness="0,0,1,0" Padding="16,24,12,16">
         <StackPanel><TextBlock Text="Kiwi" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,24"/>
           <TextBlock Text="Компьютеры" FontWeight="SemiBold" Padding="8" Background="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" Foreground="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
+          <Button Content="Хранилище…" Click="Storage_Click" HorizontalAlignment="Stretch" Margin="0,8,0,0"/>
         </StackPanel>
       </Border>
     <Grid Grid.Column="1" Margin="24">
@@ -28,6 +29,9 @@
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*" MinWidth="280"/></Grid.ColumnDefinitions>
             <DockPanel>
+                <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}" BorderThickness="0,1,0,0" Padding="0,8,0,0" Margin="0,8,0,0">
+                    <StackPanel><TextBlock Text="Состояние компьютера" FontWeight="SemiBold"/><TextBlock x:Name="DetailsText" Text="Выберите компьютер" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/></StackPanel>
+                </Border>
                 <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                     <TextBlock Text="Список компьютеров" FontWeight="SemiBold" Margin="0,0,0,8"/>
                     <WrapPanel>

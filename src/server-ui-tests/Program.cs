@@ -29,13 +29,22 @@ internal static class Program
             Invoke("Save_Click");
             string path = Path.Combine(root, "TEST-PC.txt");
             if (File.ReadAllText(path).Trim() != "KIWI/1 SETTINGS 1 1.5 2000000 600 0") throw new Exception("Initial settings were not saved correctly");
+            var storageType = typeof(MainWindow).Assembly.GetType("Kiwi.Server.UI.StorageWindow");
+            var storageWindow = (Window)Activator.CreateInstance(storageType, new object[] { root });
+            var storagePath = (TextBox)storageType.GetField("path", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storageWindow);
+            storagePath.Text = root;
+            storageType.GetMethod("Estimate", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(storageWindow, null);
+            var storageResult = (TextBlock)storageType.GetField("result", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storageWindow);
+            if (!storageResult.Text.Contains("Компьютеров: 1") || !storageResult.Text.Contains("Свободно на диске:")) throw new Exception("Storage estimate failed");
             string statusDir = Path.Combine(root, ".status");
             Directory.CreateDirectory(statusDir);
             string statusPath = Path.Combine(statusDir, "TEST-PC.txt");
             File.WriteAllText(statusPath, "1\n");
+            File.WriteAllText(Path.Combine(statusDir, "TEST-PC.detail"), "generation: 2\nrecording_requested: 1\nrecording_active: 1\nqueue_files: 3\nqueue_bytes: 4096\noldest_fragment_seconds: 10\nlast_error: none\ndropped_fragments: 0\n");
             void RefreshIndicators() => typeof(MainWindow).GetMethod("RefreshIndicators", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, null);
             string Status(string property) => (string)Control<ListBox>("ComputerList").SelectedItem.GetType().GetProperty(property).GetValue(Control<ListBox>("ComputerList").SelectedItem);
             RefreshIndicators();
+            if (!Control<TextBlock>("DetailsText").Text.Contains("4096 байт") || !Control<TextBlock>("DetailsText").Text.Contains("Версия настроек: 2")) throw new Exception("Detailed agent status was not displayed");
             if (Status("ConnectionText") != "Агент на связи" || Status("RecordingText") != "Запись выполняется") throw new Exception("Fresh status was not displayed");
             object selected = Control<ListBox>("ComputerList").SelectedItem;
             if (!Equals(selected.GetType().GetProperty("ConnectionBrush").GetValue(selected), Brushes.Goldenrod) ||
@@ -66,6 +75,7 @@ internal static class Program
             File.SetLastWriteTimeUtc(statusPath, DateTime.UtcNow.AddMinutes(-1));
             RefreshIndicators();
             if (Status("RecordingText") != "Состояние записи неизвестно") throw new Exception("Stale status was shown as current");
+            if (!Control<TextBlock>("DetailsText").Text.Contains("недоступны")) throw new Exception("Stale details were shown as current");
             Control<ComboBox>("BitrateBox").Text = "3";
             Control<CheckBox>("RecordingBox").IsChecked = true;
             Invoke("Save_Click");
