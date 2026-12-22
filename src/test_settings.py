@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix='kiwi-settings-') as name:
         result = run()
         assert result.returncode == 0 and result.stdout.strip() == 'SYNCED ' + first, (result.stdout, result.stderr)
         assert cache.read_text().strip() == first
-        for bad in ('KIWI/1 SETTINGS 2 21 2000000 600 1',
+        for bad in ('KIWI/1 SETTINGS 2 61 2000000 600 1',
                     'KIWI/1 SETTINGS 0 1 2000000 600 1',
                     'KIWI/1 SETTINGS 1 2 2000000 600 1'):
             source.write_text(bad + '\n', encoding='ascii')

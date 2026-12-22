@@ -126,6 +126,11 @@ internal static class Recorder
     private static readonly object ProcessLock = new object();
     private static Process CurrentProcess;
 
+    public static bool IsRecording
+    {
+        get { lock (ProcessLock) { return CurrentProcess != null && !CurrentProcess.HasExited; } }
+    }
+
     public static void StopRecording()
     {
         lock (ProcessLock)

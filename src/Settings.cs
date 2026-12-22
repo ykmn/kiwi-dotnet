@@ -20,7 +20,7 @@ internal sealed class Settings
         decimal fps;
         if (fields.Length != 7 || fields[0] != "KIWI/1" || fields[1] != "SETTINGS" ||
             !Int64.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out generation) || generation < 0 ||
-            !Decimal.TryParse(fields[3], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out fps) || fps < 0.2m || fps > 20m ||
+            !Decimal.TryParse(fields[3], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out fps) || fps < 0.2m || fps > 60m ||
             !Int64.TryParse(fields[4], NumberStyles.None, CultureInfo.InvariantCulture, out bitrate) || bitrate < 1 || bitrate > 1000000000 ||
             !Int32.TryParse(fields[5], NumberStyles.None, CultureInfo.InvariantCulture, out seconds) || seconds < 1 || seconds > 86400 || 86400 % seconds != 0 ||
             (fields[6] != "0" && fields[6] != "1")) return false;

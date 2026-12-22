@@ -77,6 +77,23 @@ while (true)
             buffer.Add((byte)value);
         var line = Encoding.ASCII.GetString(buffer.ToArray()).TrimEnd('\r');
         var parts = line.Split(' ');
+        if (value == '\n' && parts.Length == 4 && parts[0] == "KIWI/1" && parts[1] == "STATUS" &&
+            (parts[2] == "0" || parts[2] == "1") && parts[3].Length is > 0 and <= 63 &&
+            parts[3].All(c => char.IsAsciiLetterOrDigit(c) || c == '-' || c == '_'))
+        {
+            string statusDir = Path.Combine(settingsDir, ".status");
+            Directory.CreateDirectory(statusDir);
+            string statusPath = Path.Combine(statusDir, parts[3] + ".txt");
+            string temporary = statusPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temporary, parts[2] + "\n", Encoding.ASCII);
+                File.Move(temporary, statusPath, true);
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            stream.Write(Encoding.ASCII.GetBytes("KIWI/1 OK\n"));
+            return;
+        }
         if (value == '\n' && parts.Length > 1 && parts[0] == "KIWI/1" && parts[1] == "LIVE")
         {
             if (!ServerUpload.HandleLive(parts, stream, recordingsDir))

@@ -141,6 +141,18 @@ internal static class Agent
         });
         limiter.IsBackground = true;
         limiter.Start();
+        var reporter = new Thread(delegate()
+        {
+            while (!uploadStop.Wait(3000))
+                try
+                {
+                    string response = Program.Exchange(host, port, "STATUS " + (Recorder.IsRecording ? "1" : "0"));
+                    if (response != "KIWI/1 OK") throw new IOException("Status not accepted");
+                }
+                catch (Exception ex) { Console.Error.WriteLine("STATUS " + ex.Message); }
+        });
+        reporter.IsBackground = true;
+        reporter.Start();
         Thread recorder = null;
         Settings running = null;
         try
@@ -215,6 +227,7 @@ internal static class Agent
             uploader.Join(20000);
             liveUploader.Join(20000);
             limiter.Join(5000);
+            reporter.Join(6000);
             WriteStatus(baseDir, settings, false);
         }
     }

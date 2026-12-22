@@ -21,6 +21,14 @@ try {
     }
     if (!$connected) { throw 'Server did not start' }
     $held.GetStream().WriteByte(75)
+    $statusClient = [Net.Sockets.TcpClient]::new('127.0.0.1', $port)
+    $statusClient.ReceiveTimeout = 3000
+    $statusStream = $statusClient.GetStream()
+    $statusBytes = [Text.Encoding]::ASCII.GetBytes("KIWI/1 STATUS 1 TEST`n")
+    $statusStream.Write($statusBytes, 0, $statusBytes.Length)
+    if (([IO.StreamReader]::new($statusStream)).ReadLine() -ne 'KIWI/1 OK') { throw 'Status was not accepted' }
+    $statusClient.Close()
+    if ((Get-Content -Raw (Join-Path $settings '.status\TEST.txt')).Trim() -ne '1') { throw 'Status was not saved' }
     $client = [Net.Sockets.TcpClient]::new('127.0.0.1', $port)
     $client.ReceiveTimeout = 3000
     $stream = $client.GetStream()

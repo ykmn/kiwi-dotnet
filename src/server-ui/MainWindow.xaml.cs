@@ -1,23 +1,18 @@
 using System.Globalization;
 using System.IO;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace Kiwi.Server.UI;
 
 public partial class MainWindow : Window
 {
-    private sealed class Computer(string name, string wire)
-    {
-        public string Name { get; } = name;
-        public string Wire { get; } = wire;
-    }
-
-    private Computer selected;
+    private ComputerViewModel selected;
     private bool creating;
     private string loadedDirectory;
+    private readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(3) };
 
     public MainWindow()
     {
@@ -25,6 +20,19 @@ public partial class MainWindow : Window
         var args = Environment.GetCommandLineArgs();
         DirectoryBox.Text = args.Length > 1 ? args[1] : Path.Combine(AppContext.BaseDirectory, "settings");
         RefreshList();
+        statusTimer.Tick += (_, _) => RefreshIndicators();
+        statusTimer.Start();
+        Closed += (_, _) => statusTimer.Stop();
+    }
+
+    private void RefreshIndicators()
+    {
+        if (loadedDirectory == null || ComputerList.ItemsSource is not IEnumerable<ComputerViewModel> computers) return;
+        foreach (var computer in computers)
+        {
+            var status = SettingsRepository.ReadStatus(loadedDirectory, computer.Name, DateTime.UtcNow);
+            computer.SetStatus(status.Connected, status.Recording);
+        }
     }
 
     private void RefreshList(string select = null)
@@ -32,20 +40,16 @@ public partial class MainWindow : Window
         try
         {
             string directory = Path.GetFullPath(DirectoryBox.Text.Trim());
-            var computers = new List<Computer>();
-            if (Directory.Exists(directory))
-                foreach (string path in Directory.EnumerateFiles(directory, "*.txt").OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
-                {
-                    string name = Path.GetFileNameWithoutExtension(path);
-                    string wire = new FileInfo(path).Length <= 202 ? File.ReadAllText(path).TrimEnd('\r', '\n') : null;
-                    computers.Add(new Computer(name, wire));
-                }
+            var computers = new List<ComputerViewModel>();
+            foreach (var entry in SettingsRepository.Load(directory))
+                computers.Add(new ComputerViewModel(entry.Name, entry.Wire));
             loadedDirectory = directory;
             ComputerList.ItemsSource = computers;
+            RefreshIndicators();
             ComputerList.SelectedItem = computers.FirstOrDefault(c => String.Equals(c.Name, select, StringComparison.OrdinalIgnoreCase));
             if (ComputerList.SelectedItem == null) ClearEditor();
             StatusText.Text = computers.Count == 0 ? "Нет настроенных компьютеров. Добавьте компьютер по его имени Windows." :
-                $"Компьютеров: {computers.Count}. Состояние подключения пока недоступно.";
+                $"Компьютеров: {computers.Count}.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -61,31 +65,36 @@ public partial class MainWindow : Window
         selected = null;
         creating = false;
         Editor.IsEnabled = false;
+        CloneButton.IsEnabled = false;
+        DeleteButton.IsEnabled = false;
         EditorTitle.Text = "Выберите компьютер";
-        NameBox.Text = FpsBox.Text = BitrateBox.Text = SecondsBox.Text = "";
+        NameBox.Text = FpsBox.Text = BitrateBox.Text = MinutesBox.Text = "";
         RecordingBox.IsChecked = false;
     }
 
     private void ComputerList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ComputerList.SelectedItem is not Computer computer) { ClearEditor(); return; }
+        if (ComputerList.SelectedItem is not ComputerViewModel computer) { ClearEditor(); return; }
         selected = computer;
         creating = false;
         Editor.IsEnabled = true;
         EditorTitle.Text = computer.Name;
+        DeleteButton.IsEnabled = true;
         NameBox.Text = computer.Name;
         NameBox.IsReadOnly = true;
         if (Settings.TryParse(computer.Wire, out var settings))
         {
             FpsBox.Text = settings.Fps.ToString("G29", CultureInfo.InvariantCulture);
-            BitrateBox.Text = settings.Bitrate.ToString(CultureInfo.InvariantCulture);
-            SecondsBox.Text = settings.FragmentSeconds.ToString(CultureInfo.InvariantCulture);
+            BitrateBox.Text = (settings.Bitrate / 1000000m).ToString("G29", CultureInfo.InvariantCulture);
+            MinutesBox.Text = (settings.FragmentSeconds / 60m).ToString("G29", CultureInfo.InvariantCulture);
+            CloneButton.IsEnabled = true;
             RecordingBox.IsChecked = settings.Recording;
-            StatusText.Text = $"Версия настроек: {settings.Generation}. Состояние подключения пока недоступно.";
+            StatusText.Text = $"Версия настроек: {settings.Generation}.";
         }
         else
         {
-            FpsBox.Text = BitrateBox.Text = SecondsBox.Text = "";
+            FpsBox.Text = BitrateBox.Text = MinutesBox.Text = "";
+            CloneButton.IsEnabled = false;
             RecordingBox.IsChecked = false;
             StatusText.Text = "Файл настроек повреждён или имеет неизвестный формат. Исправление через интерфейс отключено.";
             Editor.IsEnabled = false;
@@ -103,8 +112,8 @@ public partial class MainWindow : Window
         NameBox.IsReadOnly = false;
         NameBox.Text = "";
         FpsBox.Text = "1";
-        BitrateBox.Text = "2000000";
-        SecondsBox.Text = "600";
+        BitrateBox.Text = "2";
+        MinutesBox.Text = "10";
         RecordingBox.IsChecked = false;
         NameBox.Focus();
         StatusText.Text = "Укажите точное имя компьютера Windows.";
@@ -117,38 +126,8 @@ public partial class MainWindow : Window
             if (loadedDirectory == null || !String.Equals(Path.GetFullPath(DirectoryBox.Text.Trim()), loadedDirectory, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Папка изменилась. Нажмите «Обновить».");
             string name = NameBox.Text.Trim();
-            if (name.Length is < 1 or > 63 || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '-' || c == '_'))
-                throw new IOException("Имя должно содержать от 1 до 63 латинских букв, цифр, дефисов или подчёркиваний.");
-            string path = Path.Combine(loadedDirectory, name + ".txt");
-            long generation = 1;
-            if (creating)
-            {
-                if (File.Exists(path)) throw new IOException("Компьютер с таким именем уже существует.");
-            }
-            else
-            {
-                if (selected == null || !File.Exists(path)) throw new IOException("Файл настроек больше не существует. Обновите список.");
-                string current = File.ReadAllText(path).TrimEnd('\r', '\n');
-                if (current != selected.Wire) throw new IOException("Настройки изменились извне. Обновите список перед сохранением.");
-                if (!Settings.TryParse(current, out var old) || old.Generation == Int64.MaxValue) throw new IOException("Невозможно увеличить версию настроек.");
-                generation = old.Generation + 1;
-            }
-            string wire = $"KIWI/1 SETTINGS {generation} {FpsBox.Text.Trim().Replace(',', '.')} {BitrateBox.Text.Trim()} {SecondsBox.Text.Trim()} {(RecordingBox.IsChecked == true ? 1 : 0)}";
-            if (!Settings.TryParse(wire, out var parsed))
-                throw new IOException("Проверьте значения: FPS 0,2–20; битрейт 1–1 000 000 000; длительность от 1 до 86 400 секунд должна делить сутки без остатка.");
-            Directory.CreateDirectory(loadedDirectory);
-            string temp = Path.Combine(loadedDirectory, "." + Guid.NewGuid().ToString("N") + ".tmp");
-            try
-            {
-                using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                {
-                    byte[] data = Encoding.ASCII.GetBytes(parsed.Wire + "\n");
-                    file.Write(data);
-                    file.Flush(true);
-                }
-                File.Move(temp, path, !creating);
-            }
-            finally { if (File.Exists(temp)) File.Delete(temp); }
+            long generation = SettingsRepository.Save(loadedDirectory, name, creating, selected?.Wire,
+                FpsBox.Text, BitrateBox.Text, MinutesBox.Text, RecordingBox.IsChecked == true);
             RefreshList(name);
             StatusText.Text = $"Настройки для {name} сохранены. Версия {generation}.";
         }
@@ -159,6 +138,60 @@ public partial class MainWindow : Window
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => RefreshList();
+
+    private void Clone_Click(object sender, RoutedEventArgs e)
+    {
+        if (selected == null || !Settings.TryParse(selected.Wire, out var settings)) return;
+        string copyName = selected.Name + "-Copy";
+        Add_Click(sender, e);
+        EditorTitle.Text = "Копия настроек";
+        NameBox.Text = copyName;
+        FpsBox.Text = settings.Fps.ToString("G29", CultureInfo.InvariantCulture);
+        BitrateBox.Text = (settings.Bitrate / 1000000m).ToString("G29", CultureInfo.InvariantCulture);
+        MinutesBox.Text = (settings.FragmentSeconds / 60m).ToString("G29", CultureInfo.InvariantCulture);
+        RecordingBox.IsChecked = settings.Recording;
+        Save_Click(sender, e);
+    }
+
+    private void Delete_Click(object sender, RoutedEventArgs e)
+    {
+        if (selected == null || loadedDirectory == null) return;
+        var target = selected;
+        if (MessageBox.Show(this, $"Удалить настройки компьютера «{target.Name}»? Записи сохранятся. Клиент может продолжить работу с последними сохранёнными настройками.", "Удаление компьютера", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        DeleteSelected();
+    }
+
+    private void DeleteSelected()
+    {
+        var target = selected;
+        if (target == null || loadedDirectory == null) return;
+        try
+        {
+            if (!String.Equals(Path.GetFullPath(DirectoryBox.Text.Trim()), loadedDirectory, StringComparison.OrdinalIgnoreCase)) throw new IOException("Папка изменилась. Обновите список.");
+            SettingsRepository.Delete(loadedDirectory, target.Name, target.Wire);
+            RefreshList();
+            StatusText.Text = $"Настройки компьютера {target.Name} удалены. Записи сохранены.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            StatusText.Text = "Не удалось удалить настройки: " + ex.Message;
+        }
+    }
+
+    private void ChangeMinutes(int delta)
+    {
+        if (decimal.TryParse(MinutesBox.Text.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var current))
+        {
+            int[] divisors = { 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60 };
+            int? next = delta > 0
+                ? divisors.Where(value => value > current).Select(value => (int?)value).FirstOrDefault()
+                : divisors.Where(value => value < current).Select(value => (int?)value).LastOrDefault();
+            if (next.HasValue) MinutesBox.Text = next.Value.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
+    private void MinutesDown_Click(object sender, RoutedEventArgs e) => ChangeMinutes(-1);
+    private void MinutesUp_Click(object sender, RoutedEventArgs e) => ChangeMinutes(1);
 
     private void Browse_Click(object sender, RoutedEventArgs e)
     {
