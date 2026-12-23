@@ -1,3 +1,6 @@
+PUT ffmpeg.exe and ffprobe.exe headers
+--------------------------------------
+
 FFmpeg 64-bit static Windows build from www.gyan.dev
 
 Version: 9.1-essentials_build-www.gyan.dev

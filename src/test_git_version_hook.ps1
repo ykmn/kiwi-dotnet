@@ -3,21 +3,46 @@ $tempRoot = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
 $root = Join-Path $tempRoot ('kiwi-hook-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path (Join-Path $root '.githooks'), (Join-Path $root 'scripts') | Out-Null
 try {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\.githooks\post-commit') -Destination (Join-Path $root '.githooks\post-commit')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\.githooks\pre-commit') -Destination (Join-Path $root '.githooks\pre-commit')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\scripts\advance-version.ps1') -Destination (Join-Path $root 'scripts\advance-version.ps1')
     [IO.File]::WriteAllText((Join-Path $root 'VERSION'), "1.00.001`n", [Text.Encoding]::ASCII)
     & git -C $root init --quiet
-    if ($LASTEXITCODE -ne 0) { throw 'git init failed' }
     & git -C $root config core.hooksPath .githooks
-    if ($LASTEXITCODE -ne 0) { throw 'Could not configure test hook' }
-    & git -C $root add VERSION .githooks/post-commit scripts/advance-version.ps1
-    if ($LASTEXITCODE -ne 0) { throw 'Could not stage test files' }
-    & git -C $root -c user.name='Kiwi Test' -c user.email='kiwi-test@example.invalid' commit -m test --quiet
-    if ($LASTEXITCODE -ne 0) { throw 'Test commit failed' }
-    $committed = (& git -C $root show 'HEAD:VERSION' | Out-String).Trim()
-    $working = [IO.File]::ReadAllText((Join-Path $root 'VERSION')).Trim()
-    if ($committed -ne '1.00.001' -or $working -ne '1.00.002') { throw "Hook version mismatch: commit=$committed; working=$working" }
-    Write-Output 'PASS: post-commit hook advances the next development version'
+    & git -C $root config user.name 'Kiwi Test'
+    & git -C $root config user.email 'kiwi-test@example.invalid'
+    & git -C $root add VERSION .githooks/pre-commit scripts/advance-version.ps1
+    & git -C $root commit -m initial --quiet
+    if ($LASTEXITCODE -ne 0) { throw 'Initial commit failed' }
+    function Version { (& git -C $root show 'HEAD:VERSION' | Out-String).Trim() }
+    if ((Version) -ne '1.00.001') { throw 'Initial staged version changed' }
+    [IO.File]::WriteAllText((Join-Path $root 'item.txt'), 'one')
+    & git -C $root add item.txt
+    & git -C $root commit -m second --quiet
+    if ($LASTEXITCODE -ne 0 -or (Version) -ne '1.00.002') { throw 'Version was not included in the second commit' }
+    if ((& git -C $root status --porcelain -- VERSION)) { throw 'VERSION left dirty' }
+    [IO.File]::WriteAllText((Join-Path $root 'item.txt'), 'two')
+    & git -C $root add item.txt
+    [IO.File]::WriteAllText((Join-Path $root '.githooks\commit-msg'), "#!/bin/sh`nexit 1`n", [Text.Encoding]::ASCII)
+    $ErrorActionPreference = 'Continue'
+    & git -C $root commit -m rejected --quiet 2>$null
+    $ErrorActionPreference = 'Stop'
+    if ($LASTEXITCODE -eq 0) { throw 'Commit hook should fail' }
+    $staged = (& git -C $root show ':VERSION' | Out-String).Trim()
+    if ($staged -ne '1.00.003') { throw "Expected staged version after failed commit: $staged" }
+    Remove-Item -LiteralPath (Join-Path $root '.githooks\commit-msg')
+    & git -C $root commit -m retry --quiet
+    if ($LASTEXITCODE -ne 0 -or (Version) -ne '1.00.003') { throw 'Retry increased version again' }
+    [IO.File]::WriteAllText((Join-Path $root 'VERSION'), "2.03.004`n", [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $root 'item.txt'), 'four')
+    & git -C $root add item.txt
+    $ErrorActionPreference = 'Continue'
+    & git -C $root commit -m unstaged --quiet 2>$null
+    $ErrorActionPreference = 'Stop'
+    if ($LASTEXITCODE -eq 0) { throw 'Unstaged VERSION was overwritten' }
+    & git -C $root add VERSION
+    & git -C $root commit -m manual --quiet
+    if ($LASTEXITCODE -ne 0 -or (Version) -ne '2.03.004') { throw 'Manual version was not preserved' }
+    Write-Output 'PASS: version included once, retries and manual changes preserved'
 } finally {
     if (Test-Path -LiteralPath $root) {
         $resolved = (Resolve-Path -LiteralPath $root).Path

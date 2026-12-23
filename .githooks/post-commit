@@ -1,3 +1,0 @@
-#!/bin/sh
-root=$(git rev-parse --show-toplevel) || exit 0
-powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$root/scripts/advance-version.ps1" || echo "Kiwi: could not advance VERSION" >&2
