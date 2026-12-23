@@ -304,15 +304,13 @@ internal static class Agent
         }
         finally
         {
-            stopRegistration.Unregister(null);
-            wakeRegistration.Unregister(null);
-            wakeEvent.Dispose();
-            stopEvent.Dispose();
             uploadStop.Set();
             uploader.Join();
             liveUploader.Join();
             limiter.Join();
             reporter.Join();
+            // Shutdown must not inherit the normal 30-minute retry interval.
+            NetworkRetry.BeginShutdown();
             // Do not exit until the server has acknowledged every final fragment.
             // While the server is unavailable the process stays alive, so remote
             // shutdown cannot incorrectly report success or stop the server.
@@ -320,18 +318,13 @@ internal static class Agent
             {
                 try
                 {
-                    if (NetworkRetry.IsSuspended)
-                    {
-                        NetworkRetry.Wake();
-                        Program.Exchange(host, port, "GET");
-                        NetworkRetry.SettingsSucceeded();
-                    }
                     Recorder.Recover();
                     Recorder.UploadPending(host, port, queue);
                     if (Directory.GetFiles(queue, "*.raw").Length != 0 || Directory.GetFiles(queue, "*.done").Length != 0 || Directory.GetFiles(queue, "*.mkv").Length != 0)
                         throw new IOException("Unfinished recordings remain in the buffer");
                     break;
                 }
+                catch (RetryDeferredException) { Thread.Sleep(1000); }
                 catch (Exception ex)
                 {
                     lastError = ex.Message;
@@ -340,6 +333,10 @@ internal static class Agent
                 }
             }
             WriteStatus(baseDir, settings, false);
+            stopRegistration.Unregister(null);
+            wakeRegistration.Unregister(null);
+            wakeEvent.Dispose();
+            stopEvent.Dispose();
         }
     }
 }

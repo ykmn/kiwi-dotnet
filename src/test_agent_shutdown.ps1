@@ -10,7 +10,7 @@ try {
     & $compiler /nologo /target:exe /platform:x64 ("/out:" + $client) $sources
     if ($LASTEXITCODE -ne 0) { throw 'Client compilation failed' }
     Copy-Item (Join-Path $PSScriptRoot 'client\tools\ffmpeg.exe') (Join-Path $app 'tools')
-    $wire = 'KIWI/1 SETTINGS 1 5 2000000 120 1'
+    $wire = 'KIWI/1 SETTINGS 12345678-1234-4abc-8123-123456789abc 5 2000000 120 1'
     Set-Content (Join-Path $settings ($env:COMPUTERNAME + '.txt')) $wire
     Set-Content (Join-Path $app 'settings.txt') $wire
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -39,7 +39,11 @@ try {
     try { [void]$stop.Set() } finally { $stop.Dispose() }
     Start-Sleep -Seconds 5
     if ($agent.HasExited) { throw 'Agent exited without server confirmation' }
+    $stop = [Threading.EventWaitHandle]::OpenExisting(('Global\KiwiAgentStop-' + $agent.SessionId))
+    try { [void]$stop.Set() } finally { $stop.Dispose() }
     $server = Start-TestServer; Wait-TestServer
+    $wake = [Threading.EventWaitHandle]::OpenExisting(('Global\KiwiAgentWake-' + $agent.SessionId))
+    try { [void]$wake.Set() } finally { $wake.Dispose() }
     if (!$agent.WaitForExit(60000)) { throw ('Agent did not finish: ' + (Get-Content -Raw (Join-Path $root 'err.txt'))) }
     if ($agent.ExitCode -ne 0) { throw 'Agent stop failed' }
     if (@(Get-ChildItem $queue -File | Where-Object Extension -in '.raw','.done','.mkv').Count) { throw 'Recordings remain in client buffer' }

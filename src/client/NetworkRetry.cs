@@ -16,9 +16,11 @@ internal sealed class RetrySchedule
     private bool suspended;
     private bool wakePending;
     private bool wakeInFlight;
+    private bool shutdown;
 
     public bool IsSuspended(long now)
     {
+        if (shutdown) return false;
         if (failureStart >= 0 && now - failureStart >= 10800000) suspended = true;
         return suspended;
     }
@@ -43,13 +45,24 @@ internal sealed class RetrySchedule
         if (failureStart < 0) failureStart = now;
         if (IsSuspended(now)) { probing = false; wakePending = false; wakeInFlight = false; return; }
         long elapsed = now - failureStart;
-        nextAttempt = now + (elapsed < 10000 ? 1000 : elapsed < 310000 ? 15000 : 1800000);
+        nextAttempt = now + (shutdown ? 15000 : elapsed < 10000 ? 1000 : elapsed < 310000 ? 15000 : 1800000);
         probing = false;
     }
 
     public void Succeeded() { failureStart = -1; nextAttempt = 0; probing = false; suspended = false; wakePending = false; wakeInFlight = false; }
     public bool WakeInFlight { get { return wakeInFlight; } }
-    public void Wake(long now) { if (IsSuspended(now) && !probing) wakePending = true; }
+    public void Wake(long now)
+    {
+        if (shutdown && !probing) nextAttempt = now;
+        else if (IsSuspended(now) && !probing) wakePending = true;
+    }
+    public void BeginShutdown(long now)
+    {
+        shutdown = true;
+        suspended = false;
+        wakePending = wakeInFlight = probing = false;
+        nextAttempt = now;
+    }
     public int Delay(long now)
     {
         if (IsSuspended(now)) return wakePending && !probing ? 0 : Int32.MaxValue;
@@ -78,6 +91,7 @@ internal static class NetworkRetry
     public static bool IsOffline { get { lock (Gate) { return enabled && Schedule.IsOffline; } } }
     public static bool IsSuspended { get { lock (Gate) { return enabled && Schedule.IsSuspended(Now); } } }
     public static void Wake() { lock (Gate) { if (enabled) Schedule.Wake(Now); } }
+    public static void BeginShutdown() { lock (Gate) { if (enabled) Schedule.BeginShutdown(Now); } }
     public static void Complete() { lock (Gate) { if (enabled && !Schedule.IsSuspended(Now)) Schedule.Succeeded(); } }
     public static bool WakeInFlight { get { lock (Gate) { return enabled && Schedule.WakeInFlight; } } }
     public static void SettingsSucceeded() { lock (Gate) { if (enabled && (!Schedule.IsSuspended(Now) || Schedule.WakeInFlight)) Schedule.Succeeded(); } }
