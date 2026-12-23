@@ -16,8 +16,9 @@ public partial class MainWindow : Window
     private ComputerViewModel selected;
     private bool creating;
     private string loadedDirectory;
-    private bool deploymentBusy;
-    private bool remoteStatusChecking;
+    private readonly HashSet<string> deployments = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> statusChecks = new(StringComparer.OrdinalIgnoreCase);
+    private bool DeploymentBusy => selected != null && deployments.Contains(selected.Name);
     private bool serverBusy;
     private int serverDisplayedId;
     private string serverLoadedDirectory;
@@ -72,6 +73,7 @@ public partial class MainWindow : Window
     {
         string requested = Settings.TryParse(computer.Wire, out var settings) ? (settings.Recording ? "вкл." : "выкл.") + $" (версия {settings.Generation})" : "неизвестно";
         DetailsText.Text = "Настройки сервера: " + requested + "\n" + SettingsRepository.ReadDetails(loadedDirectory, computer.Name, DateTime.UtcNow);
+        ScreenSizeText.Text = SettingsRepository.ReadScreenSize(loadedDirectory, computer.Name, DateTime.UtcNow);
         ConnectionStatus.Text = computer.ConnectionText;
         RecordingStatus.Text = computer.RecordingText;
         ConnectionIndicator.Fill = computer.ConnectionBrush;
@@ -98,6 +100,7 @@ public partial class MainWindow : Window
                 StorageHost.Content = new StoragePanel(directory, storagePathSource, ServerFields);
             ComputerList.ItemsSource = computers;
             RefreshIndicators();
+            if (StorageHost.Content is StoragePanel panel) panel.RefreshEstimate();
             ComputerList.SelectedItem = computers.FirstOrDefault(c => String.Equals(c.Name, select, StringComparison.OrdinalIgnoreCase));
             if (ComputerList.SelectedItem == null) ClearEditor();
             StatusText.Text = computers.Count == 0 ? "Нет настроенных компьютеров. Добавьте компьютер по его имени Windows." :
@@ -122,6 +125,7 @@ public partial class MainWindow : Window
         ResetDeploymentStatus();
         ClearDeploymentProgress();
         pendingRecording = null;
+        if (ScreenSizeText != null) ScreenSizeText.Text = "Недоступен";
         if (ConnectionStatus != null) ConnectionStatus.Text = "Выберите компьютер";
         if (RecordingStatus != null) RecordingStatus.Text = "Состояние записи неизвестно";
         if (ConnectionIndicator != null) ConnectionIndicator.Fill = RecordingIndicator.Fill = SystemColors.GrayTextBrush;
@@ -145,6 +149,8 @@ public partial class MainWindow : Window
         ResetDeploymentStatus();
         ClearDeploymentProgress();
         DeploymentPanel.IsEnabled = true;
+        DeployButtons.IsEnabled = !DeploymentBusy;
+        if (DeploymentBusy) DeployStatus.Text = "Операция на этом компьютере выполняется…";
         UpdateDetails(computer);
         creating = false;
         Editor.IsEnabled = true;
@@ -170,7 +176,7 @@ public partial class MainWindow : Window
             StatusText.Text = "Файл настроек повреждён или имеет неизвестный формат. Исправление через интерфейс отключено.";
             Editor.IsEnabled = false;
         }
-        if (ComputerTabs.SelectedIndex == 1 && !deploymentBusy) _ = CheckRemoteStatus();
+        if (ComputerTabs.SelectedIndex == 1 && !DeploymentBusy) _ = CheckRemoteStatus();
     }
 
     private void Add_Click(object sender, RoutedEventArgs e)
@@ -434,6 +440,7 @@ public partial class MainWindow : Window
         remoteClientRunning = null;
         if (ClientToggleButton != null) { ClientToggleButton.Content = "Запустить клиент"; ClientToggleButton.IsEnabled = false; ClientToggleButton.ToolTip = "Сначала проверьте состояние клиента."; }
         InstallationStatus.Text = "Установка: не проверена";
+        ClientVersionStatus.Text = "Версия клиента: неизвестна";
         ProcessStatus.Text = "Клиент: состояние неизвестно";
         InstallationIndicator.Fill = ProcessIndicator.Fill = SystemColors.GrayTextBrush;
         DeployStatus.Text = "Нажмите «Проверить статус».";
@@ -442,7 +449,10 @@ public partial class MainWindow : Window
     private void ApplyDeploymentStatus(string status)
     {
         ResetDeploymentStatus();
-        switch (status.Trim())
+        string[] lines = status.Trim().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        string versionLine = lines.FirstOrDefault(line => line.StartsWith("Версия: ", StringComparison.Ordinal));
+        if (versionLine != null) ClientVersionStatus.Text = "Версия клиента: " + versionLine.Substring("Версия: ".Length);
+        switch (lines.FirstOrDefault() ?? "")
         {
             case "Запущен":
                 InstallationStatus.Text = "Установка: клиент установлен";
@@ -491,45 +501,45 @@ public partial class MainWindow : Window
 
     private void ComputerTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (e.Source == ComputerTabs && ComputerTabs.SelectedIndex == 1 && selected != null && !deploymentBusy)
+        if (e.Source == ComputerTabs && ComputerTabs.SelectedIndex == 1 && selected != null && !DeploymentBusy)
             _ = CheckRemoteStatus();
     }
 
     private async Task CheckRemoteStatus()
     {
-        if (selected == null || deploymentBusy || remoteStatusChecking || String.IsNullOrWhiteSpace(DeployTarget.Text)) return;
+        if (selected == null || DeploymentBusy || statusChecks.Contains(selected.Name) || String.IsNullOrWhiteSpace(DeployTarget.Text)) return;
         var target = selected;
         int version = deploymentVersion;
         string directory = DeployTarget.Text.Trim();
-        remoteStatusChecking = true;
+        statusChecks.Add(target.Name);
         ResetDeploymentStatus();
         InstallationStatus.Text = "Установка: проверка через WinRM…";
         try
         {
             string status = await RunDeployment("manage-remote.ps1", null, "-ComputerName", target.Name, "-TargetDirectory", directory, "-Action", "status");
-            if (ReferenceEquals(selected, target) && version == deploymentVersion && !deploymentBusy) { ApplyDeploymentStatus(status); DeployStatus.Text = status; }
+            if (ReferenceEquals(selected, target) && version == deploymentVersion && !DeploymentBusy) { ApplyDeploymentStatus(status); DeployStatus.Text = status; }
         }
         catch (Exception ex)
         {
-            if (ReferenceEquals(selected, target) && version == deploymentVersion && !deploymentBusy) { ApplyDeploymentStatus("Ошибка"); DeployStatus.Text = "Ошибка проверки: " + ex.Message; }
+            if (ReferenceEquals(selected, target) && version == deploymentVersion && !DeploymentBusy) { ApplyDeploymentStatus("Ошибка"); DeployStatus.Text = "Ошибка проверки: " + ex.Message; }
         }
         finally
         {
-            remoteStatusChecking = false;
-            if (selected != null && !ReferenceEquals(selected, target) && ComputerTabs.SelectedIndex == 1 && !deploymentBusy) _ = CheckRemoteStatus();
+            statusChecks.Remove(target.Name);
+            if (selected != null && (!ReferenceEquals(selected, target) || version != deploymentVersion) && ComputerTabs.SelectedIndex == 1 && !DeploymentBusy) _ = CheckRemoteStatus();
         }
     }
 
     private async Task Deploy(string action)
     {
-        if (selected == null || deploymentBusy) return;
+        if (selected == null || DeploymentBusy) return;
         var targetComputer = selected;
         string computer = targetComputer.Name;
         string target = DeployTarget.Text.Trim();
         if (String.IsNullOrWhiteSpace(target)) { DeployStatus.Text = "Укажите папку клиента."; return; }
         if (action == "uninstall" && MessageBox.Show(this, $"Удалить остановленный клиент с компьютера {computer}? Пользовательские данные сохранятся.", "Удаление клиента", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         int version = ++deploymentVersion;
-        deploymentBusy = true;
+        deployments.Add(computer);
         DeployButtons.IsEnabled = false;
         ResetDeploymentStatus();
         DeployProgress.Visibility = DeployLog.Visibility = Visibility.Visible;
@@ -568,7 +578,7 @@ public partial class MainWindow : Window
             if (ReferenceEquals(selected, targetComputer) && version == deploymentVersion)
             {
                 ApplyDeploymentStatus(status);
-                DeployStatus.Text = action == "status" && status.Trim() == "Запущен" ? result + "\nСигнал пробуждения отправлен; ожидайте обмена с сервером." : result;
+                DeployStatus.Text = action == "status" && status.StartsWith("Запущен", StringComparison.Ordinal) ? result + "\nСигнал пробуждения отправлен; ожидайте обмена с сервером." : result;
                 DeployProgress.IsIndeterminate = false;
                 DeployProgress.Value = 100;
                 DeployLog.AppendText(result + "\n");
@@ -586,9 +596,9 @@ public partial class MainWindow : Window
         }
         finally
         {
-            deploymentBusy = false;
-            DeployButtons.IsEnabled = true;
-            if (selected != null && !ReferenceEquals(selected, targetComputer) && ComputerTabs.SelectedIndex == 1) _ = CheckRemoteStatus();
+            deployments.Remove(computer);
+            DeployButtons.IsEnabled = !DeploymentBusy;
+            if (selected != null && ComputerTabs.SelectedIndex == 1 && !DeploymentBusy) _ = CheckRemoteStatus();
         }
     }
 
@@ -626,6 +636,34 @@ public partial class MainWindow : Window
     private void RecordingToggle_Click(object sender, RoutedEventArgs e)
     {
         if (selected != null && selected.IsOnline && !pendingRecording.HasValue) SetRecording(!selected.IsRecording);
+    }
+
+    private void StartAll_Click(object sender, RoutedEventArgs e) => SetRecordingAll(true);
+    private void StopAll_Click(object sender, RoutedEventArgs e) => SetRecordingAll(false);
+    private void SetRecordingAll(bool enabled)
+    {
+        try
+        {
+            if (loadedDirectory == null || !String.Equals(AppPaths.Resolve(DirectoryBox.Text), loadedDirectory, StringComparison.OrdinalIgnoreCase)) throw new IOException("Папка настроек изменилась. Обновите список компьютеров.");
+            var errors = new List<string>();
+            int changed = 0;
+            foreach (var computer in (ComputerList.ItemsSource as IEnumerable<ComputerViewModel>) ?? Enumerable.Empty<ComputerViewModel>())
+            {
+                try
+                {
+                    if (!Settings.TryParse(computer.Wire, out var settings)) throw new IOException("Некорректные настройки");
+                    if (settings.Recording == enabled) continue;
+                    SettingsRepository.Save(loadedDirectory, computer.Name, false, computer.Wire, settings.Fps.ToString("G29", CultureInfo.InvariantCulture), (settings.Bitrate / 1000000m).ToString("G29", CultureInfo.InvariantCulture), (settings.FragmentSeconds / 60m).ToString("G29", CultureInfo.InvariantCulture), enabled, settings.ScalePercent.ToString(CultureInfo.InvariantCulture));
+                    computer.UpdateWire(File.ReadAllText(Path.Combine(loadedDirectory, computer.Name + ".txt")).TrimEnd('\r', '\n'));
+                    changed++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { errors.Add(computer.Name + ": " + ex.Message); }
+            }
+            if (selected != null && Settings.TryParse(selected.Wire, out var current)) { RecordingBox.IsChecked = current.Recording; UpdateDetails(selected); }
+            StatusText.Text = $"Запрос записи для всех: изменено {changed}." + (errors.Count == 0 ? " Клиенты применят настройки при связи с сервером." : " Ошибки: " + String.Join("; ", errors));
+            if (StorageHost.Content is StoragePanel panel) panel.RefreshEstimate();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { StatusText.Text = "Не удалось изменить запись: " + ex.Message; }
     }
 
 }

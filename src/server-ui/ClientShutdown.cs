@@ -14,9 +14,9 @@ internal static class ClientShutdown
             progress?.Invoke(computer, i + 1, names.Length);
             try
             {
-                string status = (await remote(computer, "status")).Trim();
-                if (status == "Не установлен") continue;
-                if (status != "Запущен" && status != "Установлен, остановлен") throw new IOException(status);
+                string status = (await remote(computer, "status")).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
+                if (status == "Не установлен" || status == "Установлен, остановлен") continue;
+                if (status != "Запущен") throw new IOException(status);
                 await remote(computer, "stop");
             }
             catch (Exception ex) { failures.Add(computer + ": " + ex.Message); }

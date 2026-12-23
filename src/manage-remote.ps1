@@ -56,6 +56,10 @@ try {
             elseif ($installed) { 'Установлен, остановлен' }
             elseif (!$exists -and !$registered) { 'Не установлен' }
             else { 'Ошибка: установка неполная или путь не совпадает с автозапуском.' }
+            if ($installed) {
+                $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion
+                if ($version) { 'Версия: ' + $version }
+            }
             return
         }
         if (!$owned) { throw 'Установка не найдена или её путь не совпадает с автозапуском. Проверьте указанную папку.' }

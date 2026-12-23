@@ -4,6 +4,25 @@ using System.Threading;
 
 internal static class Agent
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+    private static string ScreenSize()
+    {
+        IntPtr previous = IntPtr.Zero;
+        try
+        {
+            try { previous = SetThreadDpiAwarenessContext(new IntPtr(-4)); }
+            catch (EntryPointNotFoundException) { }
+            int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
+            return width > 0 && height > 0 ? width.ToString(System.Globalization.CultureInfo.InvariantCulture) + "x" + height.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown";
+        }
+        catch (Exception) { return "unknown"; }
+        finally { if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous); }
+    }
+
     private static string lastError = "none";
     private static string lastSync = "never";
     private static long droppedFragments;
@@ -46,6 +65,7 @@ internal static class Agent
             }
         }
         string content = "time: " + DateTimeOffset.Now.ToString("o", System.Globalization.CultureInfo.InvariantCulture) + "\n" +
+            "screen_size: " + ScreenSize() + "\n" +
             "generation: " + settings.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" +
             "recording_requested: " + (RecordingRequested(baseDir, settings) ? "1" : "0") + "\n" +
             "recording_active: " + (recordingActive ? "1" : "0") + "\n" +

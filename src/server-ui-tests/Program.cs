@@ -38,12 +38,12 @@ internal static class Program
             {
                 clientCalls.Add(name + ":" + action);
                 if (name == "B" && action == "stop") throw new IOException("нет связи");
-                return Task.FromResult(action == "stop" ? "Клиент остановлен." : name == "C" ? "Не установлен" : name == "A" ? "Запущен" : "Установлен, остановлен");
+                return Task.FromResult(action == "stop" ? "Клиент остановлен." : name == "C" ? "Не установлен" : name == "C" ? "Не установлен" : name == "D" ? "Установлен, остановлен\nВерсия: 1.02.003" : "Запущен");
             }
-            var shutdownTask = (Task)stopAll.Invoke(null, new object[] { new[] { "A", "B", "C" }, (Func<string, string, Task<string>>)Remote, null });
+            var shutdownTask = (Task)stopAll.Invoke(null, new object[] { new[] { "A", "B", "C", "D" }, (Func<string, string, Task<string>>)Remote, null });
             try { shutdownTask.GetAwaiter().GetResult(); throw new Exception("Client shutdown failure was ignored"); }
             catch (IOException ex) { if (!ex.Message.Contains("B") || !ex.Message.Contains("Сервер оставлен работающим")) throw; }
-            if (!clientCalls.SequenceEqual(new[] { "A:status", "A:stop", "B:status", "B:stop", "C:status" })) throw new Exception("Client shutdown did not check each computer");
+            if (!clientCalls.SequenceEqual(new[] { "A:status", "A:stop", "B:status", "B:stop", "C:status", "D:status" })) throw new Exception("Client shutdown did not check each computer");
             var window = new MainWindow();
             var storageSource = (TextBox)typeof(MainWindow).GetField("storagePathSource", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
             T Control<T>(string name) where T : class => (T)window.FindName(name);
@@ -64,6 +64,13 @@ internal static class Program
             Control<ComboBox>("BitrateBox").Text = "2";
             Invoke("Save_Click");
             string path = Path.Combine(root, "TEST-PC.txt");
+            Invoke("StartAll_Click");
+            if (!File.ReadAllText(path).Trim().EndsWith(" 1")) throw new Exception("Start all did not enable recording");
+            Invoke("StopAll_Click");
+            if (!File.ReadAllText(path).Trim().EndsWith(" 0")) throw new Exception("Stop all did not disable recording");
+            File.WriteAllText(path, "KIWI/1 SETTINGS 1 1.5 2000000 600 0\n");
+            Invoke("Refresh_Click");
+            Control<ListBox>("ComputerList").SelectedIndex = 0;
             if (File.ReadAllText(path).Trim() != "KIWI/1 SETTINGS 1 1.5 2000000 600 0") throw new Exception("Initial settings were not saved correctly");
             var storageType = typeof(MainWindow).Assembly.GetType("Kiwi.Server.UI.StoragePanel");
             var policyType = typeof(MainWindow).Assembly.GetType("RetentionPolicy");
@@ -82,8 +89,8 @@ internal static class Program
             if (!Control<StackPanel>("DeploymentPanel").IsEnabled) throw new Exception("Selected computer cannot be managed");
             if (args.Contains("--deployment-only"))
             {
-                var busy = typeof(MainWindow).GetField("deploymentBusy", BindingFlags.Instance | BindingFlags.NonPublic);
-                busy.SetValue(window, true);
+                var busy = (HashSet<string>)typeof(MainWindow).GetField("deployments", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                busy.Add("TEST-PC");
                 computerTabs.SelectedIndex = 1;
                 double Luminance(Color color)
                 {
@@ -98,6 +105,11 @@ internal static class Program
                     modeProperty.SetValue(window, modeProperty.PropertyType.GetProperty(mode).GetValue(null));
                     window.Resources["ApplicationBackgroundBrush"] = new SolidColorBrush(mode == "Light" ? Color.FromRgb(0xf9, 0xf9, 0xf9) : Color.FromRgb(0x20, 0x20, 0x20));
                     var visual = (UIElement)window.Content;
+                    visual.Measure(new Size(window.Width - 16, window.Height - 40));
+                    visual.Arrange(new Rect(0, 0, window.Width - 16, window.Height - 40));
+                    visual.UpdateLayout();
+                    var deploymentScroll = Control<ScrollViewer>("DeploymentScroll");
+                    if (deploymentScroll.ViewportHeight <= 0 || deploymentScroll.ScrollableHeight > 1) throw new Exception($"Status tab does not fit in {mode}: overflow {deploymentScroll.ScrollableHeight}");
                     visual.Measure(new Size(1080, 700));
                     visual.Arrange(new Rect(0, 0, 1080, 700));
                     visual.UpdateLayout();
@@ -110,7 +122,8 @@ internal static class Program
                         if (tab.Background is not SolidColorBrush background || tab.Template.FindName("TabHeader", tab) is not ContentPresenter header || header.GetValue(System.Windows.Documents.TextElement.ForegroundProperty) is not SolidColorBrush foreground) throw new Exception("Tab colours unavailable in " + mode);
                         if (window.Background is not SolidColorBrush windowBackground) throw new Exception("Window colour unavailable in " + mode);
                         static byte Brighter(byte c) => (byte)Math.Min(255, Math.Round(c * 1.2, MidpointRounding.AwayFromZero));
-                        Color expected = tab.IsSelected ? Color.FromRgb(0x28, 0x71, 0x3e) : Color.FromRgb(Brighter(windowBackground.Color.R), Brighter(windowBackground.Color.G), Brighter(windowBackground.Color.B));
+                        static byte Darker(byte c) => (byte)Math.Round(c * 0.8, MidpointRounding.AwayFromZero);
+                        Color expected = tab.IsSelected ? Color.FromRgb(0x28, 0x71, 0x3e) : (mode == "Light" ? Color.FromRgb(Darker(windowBackground.Color.R), Darker(windowBackground.Color.G), Darker(windowBackground.Color.B)) : Color.FromRgb(Brighter(windowBackground.Color.R), Brighter(windowBackground.Color.G), Brighter(windowBackground.Color.B)));
                         if (background.Color != expected) throw new Exception($"Incorrect tab background in {mode}: {background.Color}, expected {expected}");
                         if (tab.Template.FindName("TabBorder", tab) is not Border border || border.Background is not SolidColorBrush rendered || rendered.Color != expected) throw new Exception("Tab template did not render the requested background");
                         double a = Luminance(background.Color), b = Luminance(foreground.Color);
@@ -142,7 +155,8 @@ internal static class Program
                 if (!lightBackground.HasValue || !darkBackground.HasValue || lightBackground == darkBackground) throw new Exception("Window background did not follow theme changes");
                 window.Resources.Remove("ApplicationBackgroundBrush");
                 var apply = typeof(MainWindow).GetMethod("ApplyDeploymentStatus", BindingFlags.Instance | BindingFlags.NonPublic);
-                apply.Invoke(window, new object[] { "Запущен" });
+                apply.Invoke(window, new object[] { "Запущен\nВерсия: 1.02.003" });
+                if (Control<TextBlock>("ClientVersionStatus").Text != "Версия клиента: 1.02.003") throw new Exception("Client version was not displayed");
                 if (!Control<TextBlock>("InstallationStatus").Text.Contains("установлен") || !Control<TextBlock>("ProcessStatus").Text.Contains("запущен")) throw new Exception("Running status is not shown");
                 if (!Control<Button>("ClientToggleButton").IsEnabled || (string)Control<Button>("ClientToggleButton").Content != "Остановить клиент") throw new Exception("Running client toggle is incorrect");
                 apply.Invoke(window, new object[] { "Установлен, остановлен" });
@@ -233,13 +247,14 @@ internal static class Program
                 {
                     if (managed != null) { if (!managed.HasExited) { managed.Kill(true); managed.WaitForExit(); } managed.Dispose(); }
                 }
+                busy.Clear();
                 File.WriteAllText(Path.Combine(root, "OTHER-PC.txt"), "KIWI/1 SETTINGS 1 1 2000000 600 0\n");
                 Invoke("Refresh_Click");
                 if (Control<StackPanel>("DeploymentPanel").IsEnabled) throw new Exception("Management enabled without selection");
                 Control<ListBox>("ComputerList").SelectedIndex = 0;
                 apply.Invoke(window, new object[] { "Запущен" });
                 Control<ListBox>("ComputerList").SelectedIndex = 1;
-                if (!Control<TextBlock>("InstallationStatus").Text.Contains("не проверена")) throw new Exception("Status from another computer was retained");
+                if (Control<TextBlock>("InstallationStatus").Text.Contains("клиент установлен")) throw new Exception("Status from another computer was retained");
                 Control<ComboBox>("FpsBox").Text = "10";
                 string statusDirForToggle = Path.Combine(root, ".status");
                 Directory.CreateDirectory(statusDirForToggle);
@@ -310,10 +325,20 @@ internal static class Program
             Directory.CreateDirectory(statusDir);
             string statusPath = Path.Combine(statusDir, "TEST-PC.txt");
             File.WriteAllText(statusPath, "1\n");
-            File.WriteAllText(Path.Combine(statusDir, "TEST-PC.detail"), "generation: 2\nrecording_requested: 1\nrecording_active: 1\nqueue_files: 3\nqueue_bytes: 4096\noldest_fragment_seconds: 10\nlast_error: none\ndropped_fragments: 0\n");
+            File.WriteAllText(Path.Combine(statusDir, "TEST-PC.detail"), "screen_size: 1920x1080\ngeneration: 2\nrecording_requested: 1\nrecording_active: 1\nqueue_files: 3\nqueue_bytes: 4096\noldest_fragment_seconds: 10\nlast_error: none\ndropped_fragments: 0\n");
             void RefreshIndicators() => typeof(MainWindow).GetMethod("RefreshIndicators", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, null);
             string Status(string property) => (string)Control<ListBox>("ComputerList").SelectedItem.GetType().GetProperty(property).GetValue(Control<ListBox>("ComputerList").SelectedItem);
             RefreshIndicators();
+            if (Control<TextBlock>("ScreenSizeText").Text != "1920 × 1080 пикс.") throw new Exception("Screen size was not displayed");
+            var readScreenSize = typeof(MainWindow).Assembly.GetType("Kiwi.Server.UI.SettingsRepository").GetMethod("ReadScreenSize");
+            string ScreenSize() => (string)readScreenSize.Invoke(null, new object[] { root, "TEST-PC", DateTime.UtcNow });
+            string detailPath = Path.Combine(statusDir, "TEST-PC.detail");
+            string savedDetail = File.ReadAllText(detailPath);
+            File.WriteAllText(detailPath, "generation: 2\n");
+            if (ScreenSize() != "Недоступен") throw new Exception("Legacy client has a screen size");
+            File.WriteAllText(detailPath, "screen_size: -1x1080\n");
+            if (ScreenSize() != "Недоступен") throw new Exception("Invalid screen size was accepted");
+            File.WriteAllText(detailPath, savedDetail);
             if (!Control<TextBlock>("DetailsText").Text.Contains("4096 байт") || !Control<TextBlock>("DetailsText").Text.Contains("Версия настроек: 2")) throw new Exception("Detailed agent status was not displayed");
             if (Status("ConnectionText") != "Агент на связи" || Status("RecordingText") != "Запись идёт") throw new Exception("Fresh status was not displayed");
             object selected = Control<ListBox>("ComputerList").SelectedItem;
@@ -339,6 +364,7 @@ internal static class Program
             }
             File.WriteAllText(statusPath, "0\n");
             RefreshIndicators();
+            if (Control<TextBlock>("ScreenSizeText").Text != "1920 × 1080 пикс.") throw new Exception("Stopped recording hid screen size");
             if ((bool)selected.GetType().GetProperty("PulseEnabled").GetValue(selected) ||
                 !Equals(selected.GetType().GetProperty("RecordingBrush").GetValue(selected), Brushes.Firebrick) ||
                 !Equals(Control<System.Windows.Shapes.Ellipse>("ConnectionIndicator").Fill, Brushes.DeepSkyBlue) || !Equals(Control<System.Windows.Shapes.Ellipse>("RecordingIndicator").Fill, Brushes.Firebrick))
@@ -347,6 +373,7 @@ internal static class Program
             RefreshIndicators();
             if (Status("RecordingText") != "Состояние записи неизвестно") throw new Exception("Stale status was shown as current");
             if (!Equals(selected.GetType().GetProperty("RecordingBrush").GetValue(selected), SystemColors.GrayTextBrush) || Control<Button>("RecordingToggleButton").IsEnabled) throw new Exception("Unknown recording status did not disable toggle or show gray");
+            if (Control<TextBlock>("ScreenSizeText").Text != "Недоступен") throw new Exception("Stale screen size was displayed");
             if (!Control<TextBlock>("DetailsText").Text.Contains("недоступны")) throw new Exception("Stale details were shown as current");
             Control<ComboBox>("BitrateBox").Text = "3";
             Control<CheckBox>("RecordingBox").IsChecked = true;

@@ -37,6 +37,24 @@ internal static class SettingsRepository
             return "Состояние недоступно: " + ex.Message;
         }
     }
+    public static string ReadScreenSize(string directory, string name, DateTime now)
+    {
+        try
+        {
+            var heartbeat = new FileInfo(Path.Combine(directory, ".status", name + ".txt"));
+            var detail = new FileInfo(Path.Combine(directory, ".status", name + ".detail"));
+            if (!heartbeat.Exists || !detail.Exists || detail.Length > 1200 ||
+                (now - heartbeat.LastWriteTimeUtc).TotalSeconds is < -5 or > 15 ||
+                (now - detail.LastWriteTimeUtc).TotalSeconds is < -5 or > 15) return "Недоступен";
+            string value = File.ReadLines(detail.FullName).LastOrDefault(line => line.StartsWith("screen_size: ", StringComparison.Ordinal))?.Substring("screen_size: ".Length);
+            string[] dimensions = value?.Split('x');
+            if (dimensions?.Length != 2 || !Int32.TryParse(dimensions[0], NumberStyles.None, CultureInfo.InvariantCulture, out int width) ||
+                !Int32.TryParse(dimensions[1], NumberStyles.None, CultureInfo.InvariantCulture, out int height) || width <= 0 || height <= 0 || width > 100000 || height > 100000) return "Недоступен";
+            return $"{width} × {height} пикс.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return "Недоступен"; }
+    }
+
     public static IEnumerable<(string Name, string Wire)> Load(string directory)
     {
         if (!Directory.Exists(directory)) yield break;

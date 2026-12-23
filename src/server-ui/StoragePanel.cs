@@ -13,6 +13,7 @@ internal sealed class StoragePanel : UserControl
     public string SettingsDirectory => settingsDirectory;
     private readonly TextBox path = new();
     private readonly TextBox days = new() { Text = "30", Width = 70, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TextBlock estimateSummary = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
     private readonly TextBlock result = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
     private readonly Button clean = new() { Content = "Очистить сейчас", Margin = new Thickness(8, 0, 0, 0) };
     private readonly CheckBox automatic = new() { Content = "Автоматическая очистка на сервере", Margin = new Thickness(0, 8, 0, 0) };
@@ -40,6 +41,10 @@ internal sealed class StoragePanel : UserControl
         panel.Children.Add(new TextBlock { Text = "Срок хранения, дней (включая сегодня):" });
         panel.Children.Add(days);
         panel.Children.Add(automatic);
+        panel.Children.Add(estimateSummary);
+        days.TextChanged += (_, _) => RefreshEstimate();
+        Loaded += (_, _) => RefreshEstimate();
+        IsVisibleChanged += (_, _) => { if (IsVisible) RefreshEstimate(); };
         panel.Children.Add(new TextBlock { Text = "Эта папка используется сервером для записи, оценки и очистки. Чтобы изменить её, остановите сервер. Сервер, запущенный вне интерфейса, использует путь, указанный при его запуске.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         var estimate = new Button { Content = "Оценить" }; actions.Children.Add(estimate); actions.Children.Add(clean);
@@ -100,6 +105,26 @@ internal sealed class StoragePanel : UserControl
         string probe = Path.Combine(full, ".kiwi-access-" + Guid.NewGuid().ToString("N") + ".tmp");
         using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
         return full;
+    }
+
+    public void RefreshEstimate()
+    {
+        try
+        {
+            int retention = Days();
+            decimal bitrate = 0;
+            int count = 0, invalid = 0;
+            foreach (var entry in SettingsRepository.Load(settingsDirectory))
+            {
+                if (!Settings.TryParse(entry.Wire, out var settings)) { invalid++; continue; }
+                count++;
+                bitrate += settings.Bitrate;
+            }
+            decimal perDay = bitrate * 86400 / 8 / 1073741824m;
+            estimateSummary.Text = $"Все компьютеры: {count}; суммарный битрейт: {bitrate / 1000000m:N2} Мбит/с. При непрерывной записи: {perDay:N1} ГиБ/сутки, за {retention} дн.: {perDay * retention:N1} ГиБ. Накладные расходы и резерв не учтены." + (invalid > 0 ? $" Не учтены некорректные настройки: {invalid}." : "");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { estimateSummary.Text = "Не удалось рассчитать потребность: " + ex.Message; }
     }
 
     private void Estimate()
