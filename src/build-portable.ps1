@@ -111,12 +111,12 @@ foreach ($locale in @('cs', 'it', 'ja', 'ko', 'pl', 'pt-BR', 'tr', 'zh-Hans', 'z
     }
 }
 New-Item -ItemType Directory -Path (Join-Path $destinationPath 'settings') | Out-Null
-$sources = @('client\Program.cs', 'client\Recorder.cs', 'client\Upload.cs', 'client\Agent.cs', 'client\Autostart.cs', 'client\ClientLog.cs', 'Settings.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$sources = @('client\Program.cs', 'client\Recorder.cs', 'client\Upload.cs', 'client\Agent.cs', 'client\Autostart.cs', 'client\ClientLog.cs', 'client\NetworkRetry.cs', 'Settings.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $versionSource = Join-Path $clientPath 'Kiwi.VersionInfo.g.cs'
 [IO.File]::WriteAllText($versionSource, ('[assembly: System.Reflection.AssemblyInformationalVersion("' + $version + '")]'), [Text.Encoding]::ASCII)
 & $compiler /nologo /target:exe /platform:x64 /codepage:65001 ("/win32icon:" + (Join-Path $PSScriptRoot '..\icons\kiwi.ico')) ("/out:" + (Join-Path $clientPath 'Kiwi.Client.exe')) $sources $versionSource
 if ($LASTEXITCODE -ne 0) { throw 'Client compilation failed; package is incomplete' }
-& $compiler /nologo /target:winexe /platform:x64 /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ("/win32icon:" + (Join-Path $PSScriptRoot '..\icons\kiwi.ico')) ("/out:" + (Join-Path $clientPath 'Kiwi.Tray.exe')) (Join-Path $PSScriptRoot 'client\Tray.cs') (Join-Path $PSScriptRoot 'client\ClientLog.cs') (Join-Path $PSScriptRoot 'Settings.cs') $versionSource
+& $compiler /nologo /target:winexe /platform:x64 /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ("/win32icon:" + (Join-Path $PSScriptRoot '..\icons\kiwi.ico')) ("/out:" + (Join-Path $clientPath 'Kiwi.Tray.exe')) (Join-Path $PSScriptRoot 'client\Tray.cs') (Join-Path $PSScriptRoot 'client\ClientLog.cs') (Join-Path $PSScriptRoot 'client\NetworkRetry.cs') (Join-Path $PSScriptRoot 'Settings.cs') $versionSource
 if ($LASTEXITCODE -ne 0) { throw 'Tray compilation failed; package is incomplete' }
 Remove-Item -LiteralPath $versionSource -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\VERSION') -Destination $destinationPath

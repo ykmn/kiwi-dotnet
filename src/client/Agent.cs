@@ -94,6 +94,7 @@ internal static class Agent
 
     public static void Run(string host, int port, bool screen)
     {
+        NetworkRetry.Enable();
         bool created;
         using (var mutex = new Mutex(true, @"Local\KiwiAgent", out created))
         {
@@ -124,6 +125,11 @@ internal static class Agent
         bool eventCreated;
         var stopEvent = new EventWaitHandle(false, EventResetMode.AutoReset, stopEventName, out eventCreated, eventSecurity);
         if (!eventCreated) { stopEvent.Dispose(); throw new IOException("Agent stop event already exists"); }
+        bool wakeCreated;
+        var wakeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Global\KiwiAgentWake-" + System.Diagnostics.Process.GetCurrentProcess().SessionId, out wakeCreated, eventSecurity);
+        if (!wakeCreated) { wakeEvent.Dispose(); stopEvent.Dispose(); throw new IOException("Agent wake event already exists"); }
+        var wakeRegistration = ThreadPool.RegisterWaitForSingleObject(wakeEvent,
+            delegate(object state, bool timedOut) { NetworkRetry.Wake(); Console.WriteLine("WAKE requested by server"); }, null, -1, false);
         var stopRegistration = ThreadPool.RegisterWaitForSingleObject(stopEvent,
             delegate(object state, bool timedOut) { stopping.Set(); }, null, -1, true);
         Console.CancelKeyPress += delegate(object sender, ConsoleCancelEventArgs e) { e.Cancel = true; stopping.Set(); };
@@ -131,6 +137,7 @@ internal static class Agent
         {
             while (!uploadStop.Wait(1500))
                 try { Recorder.UploadPending(host, port, queue); }
+                catch (RetryDeferredException) { }
                 catch (Exception ex)
                 {
                     lastError = ex.Message;
@@ -147,6 +154,7 @@ internal static class Agent
                     foreach (string path in Directory.GetFiles(queue, "*.raw"))
                         try { Upload.SendCurrent(host, port, path); }
                         catch (FileNotFoundException) { }
+                        catch (RetryDeferredException) { break; }
                         catch (Exception ex) { lastError = ex.Message; Console.Error.WriteLine("LIVE " + ex.Message); }
                 }
                 catch (Exception ex) { lastError = ex.Message; Console.Error.WriteLine("LIVE " + ex.Message); }
@@ -179,16 +187,22 @@ internal static class Agent
                             Program.Exchange(host, port, "DETAIL " + Convert.ToBase64String(payload));
                     }
                 }
+                catch (RetryDeferredException) { }
                 catch (Exception ex) { Console.Error.WriteLine("STATUS " + ex.Message); }
         });
         reporter.IsBackground = true;
         reporter.Start();
         Thread recorder = null;
         Settings running = null;
+        DateTime nextSync = DateTime.MinValue;
+        bool wasSuspended = false;
         try
         {
-            while (!stopping.Wait(2000))
+            while (!stopping.Wait(1000))
             {
+              if (NetworkRetry.IsOffline || DateTime.UtcNow >= nextSync)
+              {
+                nextSync = DateTime.UtcNow.AddSeconds(2);
                 try
                 {
                     Settings received;
@@ -205,14 +219,29 @@ internal static class Agent
                         Console.WriteLine("SYNCED " + received.Wire);
                     }
                     else lastSync = "OK";
+                    if (NetworkRetry.WakeInFlight)
+                    {
+                        string localOverride = Path.Combine(baseDir, "recording-override.txt");
+                        if (File.Exists(localOverride)) File.Delete(localOverride);
+                        NetworkRetry.SettingsSucceeded();
+                        lastSync = "OK";
+                        lastError = "none";
+                        Console.WriteLine("WAKE settings received; server recording setting restored");
+                    }
                 }
+                catch (RetryDeferredException) { }
                 catch (Exception ex)
                 {
+                    if (NetworkRetry.WakeInFlight) NetworkRetry.Failed();
                     lastSync = "OFFLINE";
                     lastError = ex.Message;
                     Console.Error.WriteLine("OFFLINE " + ex.Message);
                 }
-                bool requested = RecordingRequested(baseDir, settings);
+              }
+                bool suspended = NetworkRetry.IsSuspended;
+                if (suspended && !wasSuspended) { lastSync = "SUSPENDED"; Console.Error.WriteLine("SUSPENDED: server unavailable for three hours; recording and connection attempts stopped"); }
+                wasSuspended = suspended;
+                bool requested = !suspended && RecordingRequested(baseDir, settings);
                 if (recorder != null && recorder.IsAlive &&
                     (!requested || bufferFull || (running != null &&
                     (running.Fps != settings.Fps || running.Bitrate != settings.Bitrate ||
@@ -255,6 +284,8 @@ internal static class Agent
         finally
         {
             stopRegistration.Unregister(null);
+            wakeRegistration.Unregister(null);
+            wakeEvent.Dispose();
             stopEvent.Dispose();
             uploadStop.Set();
             uploader.Join(20000);

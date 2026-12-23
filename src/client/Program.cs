@@ -15,13 +15,11 @@ internal static class Program
     }
     public static string Exchange(string host, int port, string command)
     {
+      try
+      {
         using (var client = new TcpClient())
         {
-            var connection = client.BeginConnect(host, port, null, null);
-            using (connection.AsyncWaitHandle)
-                if (!connection.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(5)))
-                    throw new IOException("Connection timed out");
-            client.EndConnect(connection);
+            NetworkRetry.Connect(client, host, port, command == "GET");
             client.ReceiveTimeout = 5000;
             client.SendTimeout = 5000;
             using (var stream = client.GetStream())
@@ -33,9 +31,13 @@ internal static class Program
                 while (response.Length < 256 && (value = stream.ReadByte()) != -1 && value != '\n')
                     response.Append((char)value);
                 if (value != '\n') throw new IOException("Invalid server response");
+                NetworkRetry.Complete();
                 return response.ToString().TrimEnd('\r');
             }
         }
+      }
+      catch (RetryDeferredException) { throw; }
+      catch (Exception) { NetworkRetry.Failed(); throw; }
     }
 
     public static Settings Load(string path)

@@ -29,6 +29,21 @@ try {
     $global:kiwiTestRegistryValue = '"' + (Join-Path $root 'Kiwi.Tray.exe') + '" server 12345'
     $status = & $manager @arguments -Action status
     if ($status -ne 'Запущен') { throw "Direct autostart was not recognized: $status" }
+    $sessionId = Get-Random -Minimum 60000 -Maximum 65000
+    $wake = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, ('Global\KiwiAgentWake-' + $sessionId))
+    try {
+        $global:kiwiTestProcesses = @([pscustomobject]@{ ExecutablePath = (Join-Path $root 'Kiwi.Client.exe'); ProcessId = 123; SessionId = $sessionId })
+        $status = & $manager @arguments -Action status
+        if ($wake.WaitOne(0)) { throw 'Automatic status unexpectedly woke client' }
+        try { $status = & $manager @arguments -Action status -Wake } catch { throw "Agent wake failed for session ${sessionId}: $($_.Exception.Message)" }
+        if ($status -ne 'Запущен' -or !$wake.WaitOne(0)) { throw 'Manual status did not wake agent' }
+    } finally { $wake.Dispose() }
+    $trayWake = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, ('Global\KiwiTrayWake-' + $sessionId))
+    try {
+        $global:kiwiTestProcesses = @([pscustomobject]@{ ExecutablePath = (Join-Path $root 'Kiwi.Tray.exe'); ProcessId = 124; SessionId = $sessionId })
+        try { $status = & $manager @arguments -Action status -Wake } catch { throw "Tray wake failed for session ${sessionId}: $($_.Exception.Message)" }
+        if ($status -ne 'Запущен' -or !$trayWake.WaitOne(0)) { throw 'Manual status did not wake tray waiting for settings' }
+    } finally { $trayWake.Dispose() }
     $global:kiwiTestConnectionFailure = $true
     try { & $manager @arguments -Action status; throw 'Unavailable WinRM was accepted' }
     catch { if ($_.Exception.Message -notmatch 'Test-WSMan' -or $_.Exception.Message -notmatch 'Enable-PSRemoting' -or $_.Exception.Message -notmatch 'ACCESS_DENIED') { throw } }

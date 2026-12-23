@@ -32,6 +32,18 @@ internal static class Program
             if (!String.Equals((string)packageRootMethod.Invoke(null, new object[] { Path.Combine(layoutRoot, "server-ui") }), layoutRoot, StringComparison.OrdinalIgnoreCase)) throw new Exception("Old package layout no longer resolves");
             var application = new App();
             application.InitializeComponent();
+            var stopAll = typeof(MainWindow).Assembly.GetType("Kiwi.Server.UI.ClientShutdown").GetMethod("StopAll");
+            var clientCalls = new List<string>();
+            Task<string> Remote(string name, string action)
+            {
+                clientCalls.Add(name + ":" + action);
+                if (name == "B" && action == "stop") throw new IOException("нет связи");
+                return Task.FromResult(action == "stop" ? "Клиент остановлен." : name == "C" ? "Не установлен" : name == "A" ? "Запущен" : "Установлен, остановлен");
+            }
+            var shutdownTask = (Task)stopAll.Invoke(null, new object[] { new[] { "A", "B", "C" }, (Func<string, string, Task<string>>)Remote, null });
+            try { shutdownTask.GetAwaiter().GetResult(); throw new Exception("Client shutdown failure was ignored"); }
+            catch (IOException ex) { if (!ex.Message.Contains("B") || !ex.Message.Contains("Сервер оставлен работающим")) throw; }
+            if (!clientCalls.SequenceEqual(new[] { "A:status", "A:stop", "B:status", "B:stop", "C:status" })) throw new Exception("Client shutdown did not check each computer");
             var window = new MainWindow();
             var storageSource = (TextBox)typeof(MainWindow).GetField("storagePathSource", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
             T Control<T>(string name) where T : class => (T)window.FindName(name);

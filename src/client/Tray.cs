@@ -87,14 +87,32 @@ internal static class Tray
             string versionValue = version.Length == 0 ? "—" : ((System.Reflection.AssemblyInformationalVersionAttribute)version[0]).InformationalVersion;
             string versionText = " " + versionValue;
             var context = new ApplicationContext();
+            var eventSecurity = new System.Security.AccessControl.EventWaitHandleSecurity();
+            foreach (var sid in new[] { System.Security.Principal.WindowsIdentity.GetCurrent().User,
+                new System.Security.Principal.SecurityIdentifier("S-1-5-18"),
+                new System.Security.Principal.SecurityIdentifier("S-1-5-32-544") })
+                eventSecurity.AddAccessRule(new System.Security.AccessControl.EventWaitHandleAccessRule(sid,
+                    System.Security.AccessControl.EventWaitHandleRights.FullControl, System.Security.AccessControl.AccessControlType.Allow));
+            bool stopCreated;
+            var trayStop = new EventWaitHandle(false, EventResetMode.AutoReset, @"Global\KiwiTrayStop-" + Process.GetCurrentProcess().SessionId, out stopCreated, eventSecurity);
+            if (!stopCreated) { trayStop.Dispose(); throw new IOException("Tray stop event already exists"); }
+            bool wakeCreated;
+            var trayWake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Global\KiwiTrayWake-" + Process.GetCurrentProcess().SessionId, out wakeCreated, eventSecurity);
+            if (!wakeCreated) { trayWake.Dispose(); trayStop.Dispose(); throw new IOException("Tray wake event already exists"); }
             Process agent = null;
             bool exiting = false;
+            var startupStop = new ManualResetEvent(false);
+            var startupLock = new object();
             DateTime exitDeadline = DateTime.MinValue;
-            var menu = CreateMenu(versionValue, delegate
+            EventHandler exitHandler = delegate
             {
-                if (exiting || agent == null) return;
+                if (exiting) return;
                 try
                 {
+                    lock (startupLock)
+                    {
+                        if (agent == null) { startupStop.Set(); ClientLog.Write("Выход во время ожидания сервера."); context.ExitThread(); return; }
+                    }
                     if (agent.HasExited) { context.ExitThread(); return; }
                     using (var signal = EventWaitHandle.OpenExisting(@"Global\KiwiAgentStop-" + agent.SessionId)) signal.Set();
                     ClientLog.Write("Запрошен выход из клиента; запись экрана останавливается.");
@@ -104,11 +122,13 @@ internal static class Tray
                     icon.Text = "Kiwi" + versionText + ": остановка";
                 }
                 catch (Exception ex) { ClientLog.Write("Не удалось штатно остановить клиент: " + ex); }
-            });
+            };
+            var menu = CreateMenu(versionValue, exitHandler);
             menu.Opening += delegate { if (!exiting) RefreshMenu(Path.Combine(dataDirectory, "status.txt")); };
             icon.Text = "Kiwi" + versionText + ": запуск клиента";
             icon.ContextMenuStrip = menu;
             icon.Visible = true;
+            exitClient.Enabled = true;
             var timer = new System.Windows.Forms.Timer();
             int starting = 1;
             string error = null;
@@ -118,24 +138,50 @@ internal static class Tray
                 {
                     string client = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Kiwi.Client.exe");
                     string arguments = args[0] + " " + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    using (var sync = Process.Start(new ProcessStartInfo(client, "sync " + arguments) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, StandardErrorEncoding = System.Text.Encoding.UTF8 }))
+                    var retry = new RetrySchedule();
+                    var clock = Stopwatch.StartNew();
+                    bool waitingLogged = false;
+                    while (true)
                     {
-                        var diagnostic = sync.StandardError.ReadToEndAsync();
-                        if (!sync.WaitForExit(20000))
+                        int signal = WaitHandle.WaitAny(new WaitHandle[] { startupStop, trayWake }, retry.Delay(clock.ElapsedMilliseconds));
+                        if (signal == 0) return;
+                        if (signal == 1) { retry.Wake(clock.ElapsedMilliseconds); ClientLog.Write("Запрошено пробуждение клиента сервером."); }
+                        if (!retry.TryBegin(clock.ElapsedMilliseconds))
                         {
-                            try { sync.Kill(); sync.WaitForExit(); } catch (InvalidOperationException) { }
-                            throw new IOException("Не удалось получить настройки: истекло время ожидания.");
+                            if (retry.IsSuspended(clock.ElapsedMilliseconds) && !waitingLogged) { ClientLog.Write("Сервер недоступен три часа. Ожидается ручная проверка состояния."); waitingLogged = true; }
+                            continue;
                         }
-                        if (sync.ExitCode != 0)
+                        try
                         {
-                            string detail = diagnostic.Result.Trim();
-                            if (detail.Contains("Invalid server settings"))
-                                detail = "Сервер не вернул настройки этого компьютера. Проверьте имя и папку настроек сервера.";
-                            if (detail.Length > 1200) detail = detail.Substring(0, 1200);
-                            throw new IOException("Не удалось получить настройки с " + args[0] + ":" + port + ". Проверьте запуск сервера, соединение и имя компьютера.\n" + detail);
+                            using (var sync = Process.Start(new ProcessStartInfo(client, "sync " + arguments) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, StandardErrorEncoding = System.Text.Encoding.UTF8 }))
+                            {
+                                var diagnostic = sync.StandardError.ReadToEndAsync();
+                                if (!sync.WaitForExit(20000))
+                                {
+                                    try { sync.Kill(); sync.WaitForExit(); } catch (InvalidOperationException) { }
+                                    throw new IOException("Не удалось получить настройки: истекло время ожидания.");
+                                }
+                                if (sync.ExitCode != 0)
+                                {
+                                    string detail = diagnostic.Result.Trim();
+                                    if (detail.Contains("Invalid server settings")) detail = "Сервер не вернул настройки этого компьютера. Проверьте имя и папку настроек сервера.";
+                                    if (detail.Length > 1200) detail = detail.Substring(0, 1200);
+                                    throw new IOException("Не удалось получить настройки с " + args[0] + ":" + port + ". " + detail);
+                                }
+                            }
+                            break;
+                        }
+                        catch (Exception ex)
+                        {
+                            retry.Failed(clock.ElapsedMilliseconds);
+                            ClientLog.Write("Ошибка подключения: " + ex.Message + ". Следующая попытка через " + (retry.Delay(clock.ElapsedMilliseconds) / 1000) + " с.");
                         }
                     }
-                    agent = Process.Start(new ProcessStartInfo(client, "agent " + arguments + " screen") { UseShellExecute = false, CreateNoWindow = true });
+                    lock (startupLock)
+                    {
+                        if (startupStop.WaitOne(0)) return;
+                        agent = Process.Start(new ProcessStartInfo(client, "agent " + arguments + " screen") { UseShellExecute = false, CreateNoWindow = true });
+                    }
                     if (agent == null) throw new IOException("Не удалось запустить клиент.");
                 }
                 catch (Exception ex) { error = ex.Message; ClientLog.Write("Ошибка запуска клиента: " + ex); }
@@ -144,6 +190,7 @@ internal static class Tray
             timer.Interval = 1000;
             timer.Tick += delegate
             {
+                if (trayStop.WaitOne(0)) exitHandler(null, EventArgs.Empty);
                 if (Volatile.Read(ref starting) != 0) return;
                 if (error != null)
                 {
@@ -170,6 +217,8 @@ internal static class Tray
             timer.Start();
             Application.Run(context);
             timer.Dispose();
+            trayWake.Dispose();
+            trayStop.Dispose();
             icon.Visible = false;
             icon.Dispose();
             menu.Dispose();

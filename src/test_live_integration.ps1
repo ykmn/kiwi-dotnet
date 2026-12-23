@@ -5,7 +5,7 @@ $store = Join-Path $root 'store'
 $tools = Join-Path $app 'tools'
 New-Item -ItemType Directory -Path $tools, (Join-Path $root 'settings') | Out-Null
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$sources = @('client\Program.cs', 'client\Recorder.cs', 'client\Upload.cs', 'client\Agent.cs', 'client\Autostart.cs', 'client\ClientLog.cs', 'Settings.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$sources = @('client\Program.cs', 'client\Recorder.cs', 'client\Upload.cs', 'client\Agent.cs', 'client\Autostart.cs', 'client\ClientLog.cs', 'client\NetworkRetry.cs', 'Settings.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 & $compiler /nologo /target:exe /platform:x64 ("/out:" + (Join-Path $app 'Kiwi.Client.exe')) $sources
 if ($LASTEXITCODE -ne 0) { throw 'Client compilation failed' }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'client\tools\ffmpeg.exe') -Destination $tools

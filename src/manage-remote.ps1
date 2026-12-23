@@ -2,6 +2,7 @@
     [Parameter(Mandatory = $true)][ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$')][string]$ComputerName,
     [Parameter(Mandatory = $true)][ValidateSet('status','start','stop','uninstall')][string]$Action,
     [string]$TargetDirectory = 'C:\ProgramData\KiwiClient',
+    [switch]$Wake,
     [System.Management.Automation.PSCredential]$Credential
 )
 $ErrorActionPreference = 'Stop'
@@ -13,8 +14,8 @@ catch {
     throw "Не удалось подключиться к $ComputerName через WinRM. На сервере выполните Test-WSMan $ComputerName. На целевом компьютере запустите Windows PowerShell от администратора и выполните Enable-PSRemoting -Force; проверьте службу WinRM, сетевую доступность и правила брандмауэра (обычно TCP 5985, для HTTPS — 5986). При отказе в доступе проверьте права администратора и настройки доверия. Подробности: $($_.Exception.Message)"
 }
 try {
-    Invoke-Command -Session $session -ArgumentList $Action, $TargetDirectory -ScriptBlock {
-        param($action, $targetDirectory)
+    Invoke-Command -Session $session -ArgumentList $Action, $TargetDirectory, ([bool]$Wake) -ScriptBlock {
+        param($action, $targetDirectory, $wake)
         $ErrorActionPreference = 'Stop'
         if ($targetDirectory -notmatch '^[A-Za-z]:\\') { throw 'Укажите абсолютный локальный путь к папке клиента.' }
         $root = [IO.Path]::GetFullPath($targetDirectory).TrimEnd('\')
@@ -40,7 +41,18 @@ try {
         $installed = $owned -and (Test-Path -LiteralPath $exe -PathType Leaf) -and (Test-Path -LiteralPath $tray -PathType Leaf) -and ($direct -or (Test-Path -LiteralPath $launcher -PathType Leaf)) -and (Test-Path -LiteralPath $ffmpeg -PathType Leaf)
         $processes = @(Get-KiwiProcesses)
         if ($action -eq 'status') {
-            if ($installed -and @($processes | Where-Object { $_.ExecutablePath -eq $exe }).Count -gt 0) { 'Запущен' }
+            $clientProcesses = @($processes | Where-Object { $_.ExecutablePath -eq $exe -or $_.ExecutablePath -eq $tray })
+            if ($wake -and $installed -and $clientProcesses.Count -gt 0) {
+                foreach ($sessionId in @($clientProcesses | Select-Object -ExpandProperty SessionId -Unique)) {
+                    $sent = $false
+                    foreach ($eventName in @(('Global\KiwiAgentWake-' + $sessionId), ('Global\KiwiTrayWake-' + $sessionId))) {
+                        try { $signal = [Threading.EventWaitHandle]::OpenExisting($eventName); try { [void]$signal.Set(); $sent = $true } finally { $signal.Close() }; break }
+                        catch [Threading.WaitHandleCannotBeOpenedException] { }
+                    }
+                    if (!$sent) { throw 'Запущенный клиент не поддерживает пробуждение. Обновите клиент на компьютере.' }
+                }
+            }
+            if ($installed -and $clientProcesses.Count -gt 0) { 'Запущен' }
             elseif ($installed) { 'Установлен, остановлен' }
             elseif (!$exists -and !$registered) { 'Не установлен' }
             else { 'Ошибка: установка неполная или путь не совпадает с автозапуском.' }
@@ -48,6 +60,11 @@ try {
         }
         if (!$owned) { throw 'Установка не найдена или её путь не совпадает с автозапуском. Проверьте указанную папку.' }
         if ($action -eq 'stop') {
+            foreach ($process in @($processes | Where-Object { $_.ExecutablePath -eq $tray })) {
+                try { $signal = [Threading.EventWaitHandle]::OpenExisting(('Global\KiwiTrayStop-' + $process.SessionId)); try { [void]$signal.Set() } finally { $signal.Close() } }
+                catch [Threading.WaitHandleCannotBeOpenedException] { }
+                catch { throw "Не удалось запросить остановку трея $($process.ProcessId): $($_.Exception.Message)" }
+            }
             foreach ($process in @($processes | Where-Object { $_.ExecutablePath -eq $exe })) {
                 try { $signal = [Threading.EventWaitHandle]::OpenExisting(('Global\KiwiAgentStop-' + $process.SessionId)); try { [void]$signal.Set() } finally { $signal.Close() } }
                 catch { throw "Не удалось запросить остановку процесса $($process.ProcessId): $($_.Exception.Message)" }

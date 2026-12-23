@@ -368,11 +368,30 @@ public partial class MainWindow : Window
     private async void ServerStop_Click(object sender, RoutedEventArgs e)
     {
         if (serverBusy) return;
+        var choice = MessageBox.Show(this,
+            "Остановить клиентов на всех компьютерах из списка перед остановкой сервера?\n\n«Да» — остановить клиентов и сервер.\n«Нет» — остановить только сервер.\n«Отмена» — ничего не останавливать.\n\nДля клиентов используется WinRM и указанная на вкладке «Статус» папка установки: " + DeployTarget.Text.Trim(),
+            "Остановка сервера", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+        if (choice == MessageBoxResult.Cancel) return;
         serverBusy = true;
         ServerStartButton.IsEnabled = ServerStopButton.IsEnabled = false;
         ServerStatus.Text = "Остановка сервера…";
         ServerMessage.Text = "Ожидаем завершения активных подключений и передачи записей.";
-        try { await ServerController.Stop(DirectoryBox.Text.Trim()); ServerMessage.Text = "Сервер остановлен."; }
+        try
+        {
+            if (choice == MessageBoxResult.Yes)
+            {
+                if (loadedDirectory == null || !String.Equals(AppPaths.Resolve(DirectoryBox.Text), loadedDirectory, StringComparison.OrdinalIgnoreCase)) throw new IOException("Папка настроек изменилась. Обновите список компьютеров.");
+                string target = DeployTarget.Text.Trim();
+                if (String.IsNullOrWhiteSpace(target)) throw new IOException("Укажите папку установки клиента на вкладке «Статус».");
+                string[] computers = SettingsRepository.Load(loadedDirectory).Select(entry => entry.Name).ToArray();
+                await ClientShutdown.StopAll(computers,
+                    (computer, action) => RunDeployment("manage-remote.ps1", null, "-ComputerName", computer, "-TargetDirectory", target, "-Action", action),
+                    (computer, index, total) => ServerMessage.Text = $"Останавливаем клиент на {computer} ({index} из {total})…");
+            }
+            ServerMessage.Text = "Ожидаем завершения активных подключений и передачи записей.";
+            await ServerController.Stop(DirectoryBox.Text.Trim());
+            ServerMessage.Text = "Сервер остановлен.";
+        }
         catch (Exception ex) { ServerMessage.Text = "Не удалось остановить сервер: " + ex.Message; }
         finally { serverBusy = false; RefreshServerStatus(); }
     }
@@ -537,6 +556,7 @@ public partial class MainWindow : Window
                 result = await RunDeployment("install-remote.ps1", Progress, "-ReportProgress", "-ComputerName", computer, "-TargetDirectory", target,
                     "-ClientDirectory", AppPaths.Resolve(DeployPackage.Text),
                     "-ServerHost", DeployServer.Text.Trim(), "-ServerPort", DeployPort.Text.Trim());
+            else if (action == "status") result = await RunDeployment("manage-remote.ps1", null, "-ComputerName", computer, "-TargetDirectory", target, "-Action", action, "-Wake");
             else result = await RunDeployment("manage-remote.ps1", null, "-ComputerName", computer, "-TargetDirectory", target, "-Action", action);
             string status = result;
             if (action != "status")
@@ -548,7 +568,7 @@ public partial class MainWindow : Window
             if (ReferenceEquals(selected, targetComputer) && version == deploymentVersion)
             {
                 ApplyDeploymentStatus(status);
-                DeployStatus.Text = result;
+                DeployStatus.Text = action == "status" && status.Trim() == "Запущен" ? result + "\nСигнал пробуждения отправлен; ожидайте обмена с сервером." : result;
                 DeployProgress.IsIndeterminate = false;
                 DeployProgress.Value = 100;
                 DeployLog.AppendText(result + "\n");

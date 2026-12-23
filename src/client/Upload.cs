@@ -11,12 +11,11 @@ internal static class Upload
 
     private static long LiveRequest(string host, int port, string id, string stamp, long offset, byte[] data, int count)
     {
+      try
+      {
         using (var client = new TcpClient())
         {
-            var pending = client.BeginConnect(host, port, null, null);
-            using (pending.AsyncWaitHandle)
-                if (!pending.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(5))) throw new IOException("Connection timed out");
-            client.EndConnect(pending);
+            NetworkRetry.Connect(client, host, port);
             client.ReceiveTimeout = 5000;
             client.SendTimeout = 5000;
             using (var stream = client.GetStream())
@@ -29,15 +28,19 @@ internal static class Upload
                 int value = -1;
                 while (response.Length < 100 && (value = stream.ReadByte()) != -1 && value != '\n') response.Append((char)value);
                 if (value != '\n') throw new IOException("Invalid live response");
-                if (response.ToString() == "KIWI/1 FINAL") return -1;
+                if (response.ToString() == "KIWI/1 FINAL") { NetworkRetry.Complete(); return -1; }
                 const string prefix = "KIWI/1 SIZE ";
                 long size;
                 if (!response.ToString().StartsWith(prefix, StringComparison.Ordinal) ||
                     !Int64.TryParse(response.ToString().Substring(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out size) || size < 0 || size > Limit)
                     throw new IOException("Invalid live response");
+                NetworkRetry.Complete();
                 return size;
             }
         }
+      }
+      catch (RetryDeferredException) { throw; }
+      catch (Exception) { NetworkRetry.Failed(); throw; }
     }
 
     public static void SendCurrent(string host, int port, string path)
@@ -83,10 +86,9 @@ internal static class Upload
             if (size <= 0 || size > Limit) throw new IOException("Invalid file size");
             string hash = BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").ToLowerInvariant();
             file.Position = 0;
-            var pending = client.BeginConnect(host, port, null, null);
-            using (pending.AsyncWaitHandle)
-                if (!pending.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(5))) throw new IOException("Connection timed out");
-            client.EndConnect(pending);
+          try
+          {
+            NetworkRetry.Connect(client, host, port);
             client.ReceiveTimeout = 30000;
             client.SendTimeout = 30000;
             using (var stream = client.GetStream())
@@ -110,8 +112,12 @@ internal static class Upload
                 while (response.Length < 256 && (value = stream.ReadByte()) != -1 && value != '\n') response.Append((char)value);
                 string expected = "KIWI/1 STORED " + key + " " + hash;
                 if (value != '\n' || response.ToString() != expected) throw new IOException("Invalid or rejected server confirmation: " + response);
+                NetworkRetry.Complete();
                 Console.WriteLine("STORED " + key + " " + hash);
             }
+          }
+          catch (RetryDeferredException) { throw; }
+          catch (Exception) { NetworkRetry.Failed(); throw; }
         }
     }
 }

@@ -186,6 +186,7 @@ internal static class Recorder
         foreach (string file in pending)
         {
             try { Upload.Send(host, port, file); File.Delete(file); }
+            catch (RetryDeferredException) { throw; }
             catch (Exception ex) { failure = ex; Console.Error.WriteLine("PENDING " + file + " " + ex.Message); }
         }
         if (failure != null) throw new IOException("Pending upload failed: " + failure.Message, failure);
