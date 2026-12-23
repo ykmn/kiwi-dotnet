@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Settings.cs" Link="Settings.cs" />
+    <Compile Include="..\SettingsFiles.cs" Link="SettingsFiles.cs" />
   </ItemGroup>
 </Project>

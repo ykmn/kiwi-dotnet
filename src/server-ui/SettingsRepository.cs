@@ -26,7 +26,7 @@ internal static class SettingsRepository
             var fields = File.ReadAllLines(detail.FullName).Select(line => line.Split(new[] { ": " }, 2, StringSplitOptions.None)).Where(pair => pair.Length == 2).GroupBy(pair => pair[0]).ToDictionary(group => group.Key, group => group.Last()[1]);
             string Get(string key) => fields.TryGetValue(key, out var value) ? value : "—";
             string State(string value) => value == "1" ? "вкл." : value == "0" ? "выкл." : "—";
-            return prefix + "\nВерсия настроек: " + Get("generation") +
+            return prefix + "\nID настроек: " + Get("generation") +
                 "\nЗапрошено / работает: " + State(Get("recording_requested")) + " / " + State(Get("recording_active")) +
                 "\nОчередь: " + Get("queue_files") + " файлов, " + Get("queue_bytes") + " байт" +
                 "\nВозраст: " + Get("oldest_fragment_seconds") + " с; потери: " + Get("dropped_fragments") +
@@ -59,7 +59,11 @@ internal static class SettingsRepository
     {
         if (!Directory.Exists(directory)) yield break;
         foreach (string path in Directory.EnumerateFiles(directory, "*.txt").OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
-            yield return (Path.GetFileNameWithoutExtension(path), new FileInfo(path).Length <= 202 ? File.ReadAllText(path).TrimEnd('\r', '\n') : null);
+        {
+            string wire;
+            using (SettingsFiles.Lock(directory)) wire = SettingsFiles.ReadAndMigrate(path);
+            yield return (Path.GetFileNameWithoutExtension(path), wire);
+        }
     }
 
     public static (bool Connected, bool Recording) ReadStatus(string directory, string name, DateTime now)
@@ -80,12 +84,13 @@ internal static class SettingsRepository
         }
     }
 
-    public static long Save(string directory, string name, bool creating, string originalWire, string fpsText, string rateText, string minutesText, bool recording, string scaleText)
+    public static string Save(string directory, string name, bool creating, string originalWire, string fpsText, string rateText, string minutesText, bool recording, string scaleText)
     {
         if (name.Length is < 1 or > 63 || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '-' || c == '_'))
             throw new IOException("Имя должно содержать от 1 до 63 латинских букв, цифр, дефисов или подчёркиваний.");
         string path = Path.Combine(directory, name + ".txt");
-        long generation = 1;
+        using var settingsLock = SettingsFiles.Lock(directory);
+        Settings old = null;
         if (creating)
         {
             if (File.Exists(path)) throw new IOException("Компьютер с таким именем уже существует.");
@@ -95,8 +100,7 @@ internal static class SettingsRepository
             if (originalWire == null || !File.Exists(path)) throw new IOException("Файл настроек больше не существует. Обновите список.");
             string current = File.ReadAllText(path).TrimEnd('\r', '\n');
             if (current != originalWire) throw new IOException("Настройки изменились извне. Обновите список перед сохранением.");
-            if (!Settings.TryParse(current, out var old) || old.Generation == Int64.MaxValue) throw new IOException("Невозможно увеличить версию настроек.");
-            generation = old.Generation + 1;
+            if (!Settings.TryParse(current, out old)) throw new IOException("Некорректные настройки компьютера.");
         }
         if (!TryParseBitrate(rateText, out var rate))
             throw new IOException("Введите битрейт от 0,000001 до 1000 Мбит/с.");
@@ -109,28 +113,20 @@ internal static class SettingsRepository
         if (scaleValue.EndsWith("%", StringComparison.Ordinal)) scaleValue = scaleValue.Substring(0, scaleValue.Length - 1).Trim();
         if (!int.TryParse(scaleValue, NumberStyles.None, CultureInfo.InvariantCulture, out int scale) || scale < 1 || scale > 100)
             throw new IOException("Масштаб записи должен быть целым числом от 1 до 100%.");
-        string wire = $"KIWI/1 SETTINGS {generation} {fpsText.Trim().Replace(',', '.')} {(long)(rate * 1000000m)} {roundedSeconds.ToString(CultureInfo.InvariantCulture)} {(recording ? 1 : 0)}" + (scale == 100 ? "" : " " + scale.ToString(CultureInfo.InvariantCulture));
+        string revision = Guid.NewGuid().ToString("D");
+        string wire = $"KIWI/1 SETTINGS {revision} {fpsText.Trim().Replace(',', '.')} {(long)(rate * 1000000m)} {roundedSeconds.ToString(CultureInfo.InvariantCulture)} {(recording ? 1 : 0)}" + (scale == 100 ? "" : " " + scale.ToString(CultureInfo.InvariantCulture));
         if (!Settings.TryParse(wire, out var parsed))
             throw new IOException("Проверьте значения: FPS 0,2–60; длительность должна делить сутки без остатка.");
-        Directory.CreateDirectory(directory);
-        string temp = Path.Combine(directory, "." + Guid.NewGuid().ToString("N") + ".tmp");
-        try
-        {
-            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                byte[] data = Encoding.ASCII.GetBytes(parsed.Wire + "\n");
-                file.Write(data);
-                file.Flush(true);
-            }
-            File.Move(temp, path, !creating);
-        }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
-        return generation;
+        if (old != null && old.Fps == parsed.Fps && old.Bitrate == parsed.Bitrate && old.FragmentSeconds == parsed.FragmentSeconds && old.Recording == parsed.Recording && old.ScalePercent == parsed.ScalePercent)
+            return old.Revision;
+        SettingsFiles.Write(path, parsed.Wire, !creating);
+        return revision;
     }
 
     public static void Delete(string directory, string name, string originalWire)
     {
         string path = Path.Combine(directory, name + ".txt");
+        using var settingsLock = SettingsFiles.Lock(directory);
         if (!File.Exists(path) || originalWire == null || File.ReadAllText(path).TrimEnd('\r', '\n') != originalWire)
             throw new IOException("Файл изменился или недоступен. Обновите список.");
         File.Delete(path);

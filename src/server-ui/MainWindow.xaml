@@ -177,35 +177,41 @@
                             <TextBlock Grid.Row="5" Text="Основной экран:" Margin="0,0,12,8"/>
                             <TextBlock x:Name="ScreenSizeText" Grid.Row="5" Grid.Column="1" Text="Недоступен" Margin="0,0,0,8"/>
                             <CheckBox x:Name="RecordingBox" Grid.Row="6" Grid.Column="1" Content="Запись включена" Margin="0,0,0,12"/>
-                            <TextBlock Grid.Row="7" Grid.ColumnSpan="2" Text="После сохранения настроек клиент обычно получает обновление параметров в течение 2 секунд, если сервер доступен. Остановка текущей записи может занять до 30 секунд. Длительность фрагмента должна делить сутки без остатка." TextWrapping="Wrap" MaxWidth="450" HorizontalAlignment="Left" Opacity="0.8" Margin="0,0,0,12"/>
+                            <TextBlock Grid.Row="7" Grid.ColumnSpan="2" Text="После сохранения настроек клиент обычно получает обновление параметров в течение 2 секунд, если сервер доступен. Остановка текущей записи может занять до 30 секунд. Длительность фрагмента должна делить сутки без остатка." TextWrapping="Wrap" FontStyle="Italic" MaxWidth="450" HorizontalAlignment="Left" Opacity="0.8" Margin="0,0,0,12"/>
                             <Button Grid.Row="8" Grid.Column="1" Content="Сохранить настройки" Click="Save_Click" HorizontalAlignment="Left" ToolTip="Сохранить настройки клиента" AutomationProperties.Name="Сохранить настройки клиента"/>
                         </Grid>
                     </ScrollViewer>
                       </TabItem>
-                      <TabItem Header="Статус">
+                      <TabItem Header="Статус клиента">
                         <ScrollViewer x:Name="DeploymentScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" TextElement.Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Window}}">
                           <StackPanel x:Name="DeploymentPanel" IsEnabled="False" Margin="4,12,4,4" MaxWidth="600" HorizontalAlignment="Stretch">
-                            <TextBlock Text="Клиент" FontSize="16" FontWeight="SemiBold"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Ellipse x:Name="InstallationIndicator" Width="10" Height="10" Fill="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" Margin="0,0,8,0"/><TextBlock x:Name="InstallationStatus" Text="Установка: не проверена" TextWrapping="Wrap"/></StackPanel>
-                            <TextBlock x:Name="ClientVersionStatus" Text="Версия клиента: неизвестна" Margin="18,4,0,0"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0"><Ellipse x:Name="ProcessIndicator" Width="10" Height="10" Fill="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" Margin="0,0,8,0"/><TextBlock x:Name="ProcessStatus" Text="Клиент: состояние неизвестно" TextWrapping="Wrap"/></StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Ellipse x:Name="ConnectionIndicator" Width="10" Height="10" Fill="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" Margin="0,0,8,0"/><TextBlock x:Name="ConnectionStatus" Text="Нет данных от агента" TextWrapping="Wrap"/></StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,12"><Ellipse x:Name="RecordingIndicator" Width="10" Height="10" Fill="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" Margin="0,0,8,0"/><TextBlock x:Name="RecordingStatus" Text="Состояние записи неизвестно" TextWrapping="Wrap"/></StackPanel>
-                            <TextBlock Text="Для удалённого управления нужны WinRM и права администратора на хосте. Запуск возможен при открытом рабочем столе пользователя." TextWrapping="Wrap" Opacity="0.8" Margin="0,0,0,12"/>
+                            <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" Margin="0,8,0,12">
+                            <UniformGrid Columns="4" Width="544" TextBlock.TextAlignment="Center">
+                              <StackPanel Margin="0,0,4,4"><TextBlock Text="Установка" Margin="4,0,4,4"/><Border x:Name="InstallationIndicator" CornerRadius="4" Padding="8,5" Background="#595959"><TextBlock x:Name="InstallationStatus" TextAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="Не проверена" Foreground="White"/></Border></StackPanel>
+                              <StackPanel Margin="0,0,4,4"><TextBlock Text="Клиент" Margin="4,0,4,4"/><Border x:Name="ProcessIndicator" CornerRadius="4" Padding="8,5" Background="#595959"><TextBlock x:Name="ProcessStatus" TextAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="Неизвестно" Foreground="White"/></Border></StackPanel>
+                              <StackPanel Margin="0,0,4,4"><TextBlock Text="Агент" Margin="4,0,4,4"/><Border x:Name="ConnectionIndicator" CornerRadius="4" Padding="8,5" Background="#595959"><TextBlock x:Name="ConnectionStatus" TextAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="Нет данных" Foreground="White"/></Border></StackPanel>
+                              <StackPanel Margin="0,0,4,4"><TextBlock Text="Запись" Margin="4,0,4,4"/><Border x:Name="RecordingIndicator" CornerRadius="4" Padding="8,5" Background="#595959"><TextBlock x:Name="RecordingStatus" TextAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="Неизвестно" Foreground="White"/></Border></StackPanel>
+                            </UniformGrid>
+                            </Viewbox>
+                            <TextBlock Text="Для удалённого управления нужны WinRM и права администратора на хосте. Запуск возможен при открытом рабочем столе пользователя." TextWrapping="Wrap" FontStyle="Italic" Opacity="0.8" Margin="0,0,0,12"/>
                             <TextBlock Text="Папка на хосте"/><TextBox x:Name="DeployTarget" Text="C:\ProgramData\KiwiClient" TextChanged="DeployTarget_TextChanged" Margin="0,4,0,8"/>
                             <TextBlock Text="Пакет клиента:"/>
                             <DockPanel Margin="0,4,0,8"><Button DockPanel.Dock="Right" Content="Обзор…" Click="BrowseClientPackage_Click" Margin="8,0,0,0"/><TextBox x:Name="DeployPackage"/></DockPanel>
                             <TextBlock Text="Адрес сервера, доступный клиенту:"/><TextBox x:Name="DeployServer" Margin="0,4,0,8"/>
                             <TextBlock Text="Порт сервера:"/><TextBox x:Name="DeployPort" Text="45678" Margin="0,4,0,12"/>
-                            <GroupBox Header="Клиент" Margin="0,0,0,8" Padding="8">
-                              <WrapPanel x:Name="DeployButtons">
+                            <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,0,0,8">
+                              <Grid x:Name="DeployButtons" Grid.IsSharedSizeScope="True">
+                                <Grid.ColumnDefinitions>
+                                  <ColumnDefinition Width="Auto" SharedSizeGroup="DeployButtonWidth"/><ColumnDefinition Width="Auto" SharedSizeGroup="DeployButtonWidth"/><ColumnDefinition Width="Auto" SharedSizeGroup="DeployButtonWidth"/><ColumnDefinition Width="Auto" SharedSizeGroup="DeployButtonWidth"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <Button Content="Проверить статус" Click="DeployStatus_Click" Margin="0,0,8,8"/>
-                                <Button Content="Установить / обновить" Click="DeployInstall_Click" Margin="0,0,8,8"/>
-                                <Button x:Name="ClientToggleButton" Content="Запустить клиент" Click="ClientToggle_Click" IsEnabled="False" Margin="0,0,8,8"/>
-                                <Button Content="Удалить клиент" Click="DeployUninstall_Click" Margin="0,0,8,8"/>
-                                <Button x:Name="RecordingToggleButton" Content="Старт записи" Click="RecordingToggle_Click" IsEnabled="False" Margin="0,0,8,8"/>
-                              </WrapPanel>
-                            </GroupBox>
+                                <Button Grid.Column="1" Content="Установить / обновить" Click="DeployInstall_Click" Margin="0,0,8,8"/>
+                                <Button Grid.Column="2" x:Name="ClientToggleButton" Content="Запустить клиент" Click="ClientToggle_Click" IsEnabled="False" Margin="0,0,8,8"/>
+                                <Button Grid.Column="3" Content="Удалить клиент" Click="DeployUninstall_Click" Margin="0,0,8,8"/>
+                                <Button Grid.Row="1" x:Name="RecordingToggleButton" Content="Старт записи" Click="RecordingToggle_Click" IsEnabled="False" Margin="0,0,8,8"/>
+                              </Grid>
+                            </Viewbox>
                             <ProgressBar x:Name="DeployProgress" Minimum="0" Maximum="100" Height="10" Visibility="Collapsed" Margin="0,2,0,6" AutomationProperties.Name="Ход операции"/>
                             <TextBox x:Name="DeployLog" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Height="100" Visibility="Collapsed" Margin="0,0,0,8" AutomationProperties.Name="Ход операции"/>
                             <TextBlock x:Name="DeployStatus" Text="Нажмите «Проверить статус»." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>

@@ -35,7 +35,7 @@ if (args.Length > 0 && args[0] == "estimate")
     {
         foreach (string file in Directory.GetFiles(settingsRoot, "*.txt"))
         {
-            if (!Settings.TryParse(File.ReadAllText(file).TrimEnd('\r', '\n'), out var s)) continue;
+            if (!Settings.TryParse(File.ReadAllText(file).TrimEnd('\r', '\n'), out var s, true)) continue;
             machines++;
             long bytes = s.Bitrate * 86400L * days / 8;
             long fragments = 86400L / s.FragmentSeconds * days;
@@ -156,7 +156,8 @@ while (true)
             var path = Path.Combine(settingsDir, parts[2] + ".txt");
             try
             {
-                if (new FileInfo(path).Length <= 202 && Settings.TryParse(File.ReadAllText(path).TrimEnd('\r', '\n'), out var settings))
+                using var settingsLock = SettingsFiles.Lock(settingsDir);
+                if (Settings.TryParse(SettingsFiles.ReadAndMigrate(path), out var settings))
                     reply = settings.Wire;
             }
             catch (IOException ex) { Console.Error.WriteLine("SETTINGS " + ex.Message); }

@@ -75,13 +75,14 @@ public partial class MainWindow : Window
 
     private void UpdateDetails(ComputerViewModel computer)
     {
-        string requested = Settings.TryParse(computer.Wire, out var settings) ? (settings.Recording ? "вкл." : "выкл.") + $" (версия {settings.Generation})" : "неизвестно";
+        string requested = Settings.TryParse(computer.Wire, out var settings) ? (settings.Recording ? "вкл." : "выкл.") + $" (ID {settings.Revision})" : "неизвестно";
         DetailsText.Text = "Настройки сервера: " + requested + "\n" + SettingsRepository.ReadDetails(loadedDirectory, computer.Name, DateTime.UtcNow);
         ScreenSizeText.Text = SettingsRepository.ReadScreenSize(loadedDirectory, computer.Name, DateTime.UtcNow);
-        ConnectionStatus.Text = computer.ConnectionText;
-        RecordingStatus.Text = computer.RecordingText;
-        ConnectionIndicator.Fill = computer.ConnectionBrush;
-        RecordingIndicator.Fill = computer.RecordingBrush;
+        ConnectionStatus.Text = computer.IsOnline ? "На связи" : "Нет данных";
+        RecordingStatus.Text = !computer.IsOnline ? "Неизвестно" : computer.IsRecording ? "Идёт" : "Не идёт";
+        ConnectionIndicator.Background = computer.IsOnline ? Brushes.DeepSkyBlue : Brushes.DimGray;
+        ConnectionStatus.Foreground = computer.IsOnline ? Brushes.Black : Brushes.White;
+        RecordingIndicator.Background = !computer.IsOnline ? Brushes.DimGray : computer.IsRecording ? Brushes.DarkGreen : Brushes.Firebrick;
         if (pendingRecording.HasValue && computer.IsOnline && (pendingRecording.Value == computer.IsRecording || DateTime.UtcNow >= pendingRecordingUntil)) pendingRecording = null;
         if (RecordingToggleButton != null)
         {
@@ -130,9 +131,10 @@ public partial class MainWindow : Window
         ClearDeploymentProgress();
         pendingRecording = null;
         if (ScreenSizeText != null) ScreenSizeText.Text = "Недоступен";
-        if (ConnectionStatus != null) ConnectionStatus.Text = "Выберите компьютер";
-        if (RecordingStatus != null) RecordingStatus.Text = "Состояние записи неизвестно";
-        if (ConnectionIndicator != null) ConnectionIndicator.Fill = RecordingIndicator.Fill = SystemColors.GrayTextBrush;
+        if (ConnectionStatus != null) ConnectionStatus.Text = "Нет данных";
+        if (RecordingStatus != null) RecordingStatus.Text = "Неизвестно";
+        if (ConnectionIndicator != null) ConnectionIndicator.Background = RecordingIndicator.Background = Brushes.DimGray;
+        if (ConnectionStatus != null) ConnectionStatus.Foreground = Brushes.White;
         if (RecordingToggleButton != null) RecordingToggleButton.IsEnabled = false;
         creating = false;
         Editor.IsEnabled = false;
@@ -170,7 +172,7 @@ public partial class MainWindow : Window
             ScaleBox.Text = settings.ScalePercent.ToString(CultureInfo.InvariantCulture) + "%";
             CloneButton.IsEnabled = true;
             RecordingBox.IsChecked = settings.Recording;
-            StatusText.Text = $"Версия настроек: {settings.Generation}.";
+            StatusText.Text = $"ID настроек: {settings.Revision}.";
         }
         else
         {
@@ -210,10 +212,10 @@ public partial class MainWindow : Window
             if (loadedDirectory == null || !String.Equals(AppPaths.Resolve(DirectoryBox.Text), loadedDirectory, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Папка изменилась. Нажмите «Обновить».");
             string name = NameBox.Text.Trim();
-            long generation = SettingsRepository.Save(loadedDirectory, name, creating, selected?.Wire,
+            string revision = SettingsRepository.Save(loadedDirectory, name, creating, selected?.Wire,
                 FpsBox.Text, BitrateBox.Text, MinutesBox.Text, RecordingBox.IsChecked == true, ScaleBox.Text);
             RefreshList(name);
-            StatusText.Text = $"Настройки для {name} сохранены. Версия {generation}.";
+            StatusText.Text = $"Настройки для {name} сохранены. ID {revision}.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -445,10 +447,9 @@ public partial class MainWindow : Window
         if (InstallationStatus == null || ProcessStatus == null || DeployStatus == null) return;
         remoteClientRunning = null;
         if (ClientToggleButton != null) { ClientToggleButton.Content = "Запустить клиент"; ClientToggleButton.IsEnabled = false; ClientToggleButton.ToolTip = "Сначала проверьте состояние клиента."; }
-        InstallationStatus.Text = "Установка: не проверена";
-        ClientVersionStatus.Text = "Версия клиента: неизвестна";
-        ProcessStatus.Text = "Клиент: состояние неизвестно";
-        InstallationIndicator.Fill = ProcessIndicator.Fill = SystemColors.GrayTextBrush;
+        InstallationStatus.Text = "Не проверена";
+        ProcessStatus.Text = "Неизвестно";
+        InstallationIndicator.Background = ProcessIndicator.Background = Brushes.DimGray;
         DeployStatus.Text = "Нажмите «Проверить статус».";
     }
 
@@ -462,30 +463,30 @@ public partial class MainWindow : Window
             else confirmedStoppedClients.Remove(selected.Name);
         }
         string versionLine = lines.FirstOrDefault(line => line.StartsWith("Версия: ", StringComparison.Ordinal));
-        if (versionLine != null) ClientVersionStatus.Text = "Версия клиента: " + versionLine.Substring("Версия: ".Length);
+        string version = versionLine != null ? versionLine.Substring("Версия: ".Length) : "Установлен";
         switch (lines.FirstOrDefault() ?? "")
         {
             case "Запущен":
-                InstallationStatus.Text = "Установка: клиент установлен";
-                ProcessStatus.Text = "Клиент: запущен";
-                InstallationIndicator.Fill = ProcessIndicator.Fill = Brushes.ForestGreen;
+                InstallationStatus.Text = version;
+                ProcessStatus.Text = "Запущен";
+                InstallationIndicator.Background = ProcessIndicator.Background = Brushes.DarkGreen;
                 remoteClientRunning = true;
                 break;
             case "Установлен, остановлен":
-                InstallationStatus.Text = "Установка: клиент установлен";
-                ProcessStatus.Text = "Клиент: остановлен";
-                InstallationIndicator.Fill = Brushes.ForestGreen;
-                ProcessIndicator.Fill = Brushes.Firebrick;
+                InstallationStatus.Text = version;
+                ProcessStatus.Text = "Остановлен";
+                InstallationIndicator.Background = Brushes.DarkGreen;
+                ProcessIndicator.Background = Brushes.Firebrick;
                 remoteClientRunning = false;
                 break;
             case "Не установлен":
-                InstallationStatus.Text = "Установка: клиент не установлен";
-                ProcessStatus.Text = "Клиент: не запущен";
-                InstallationIndicator.Fill = ProcessIndicator.Fill = Brushes.Firebrick;
+                InstallationStatus.Text = "Не установлен";
+                ProcessStatus.Text = "Не запущен";
+                InstallationIndicator.Background = ProcessIndicator.Background = Brushes.Firebrick;
                 break;
             default:
-                InstallationStatus.Text = "Установка: ошибка проверки";
-                InstallationIndicator.Fill = Brushes.Firebrick;
+                InstallationStatus.Text = "Ошибка проверки";
+                InstallationIndicator.Background = Brushes.Firebrick;
                 break;
         }
         if (ClientToggleButton != null)
@@ -494,6 +495,14 @@ public partial class MainWindow : Window
             ClientToggleButton.Content = remoteClientRunning == true ? "Остановить клиент" : "Запустить клиент";
             ClientToggleButton.ToolTip = remoteClientRunning.HasValue ? null : "Проверьте установку и состояние клиента.";
         }
+    }
+
+    private static string DeploymentMessage(string text)
+    {
+        return String.Join("\n", text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => !line.StartsWith("Версия: ", StringComparison.Ordinal) &&
+                line is not ("Запущен" or "Установлен, остановлен" or "Не установлен" or
+                    "Статус: Запущен" or "Статус: Установлен, остановлен" or "Статус: Не установлен")));
     }
 
     private void DeployTarget_TextChanged(object sender, TextChangedEventArgs e)
@@ -525,11 +534,11 @@ public partial class MainWindow : Window
         string directory = DeployTarget.Text.Trim();
         statusChecks.Add(target.Name);
         ResetDeploymentStatus();
-        InstallationStatus.Text = "Установка: проверка через WinRM…";
+        InstallationStatus.Text = "Проверка…";
         try
         {
             string status = await RunDeployment("manage-remote.ps1", null, "-ComputerName", target.Name, "-TargetDirectory", directory, "-Action", "status");
-            if (ReferenceEquals(selected, target) && version == deploymentVersion && !DeploymentBusy) { ApplyDeploymentStatus(status); DeployStatus.Text = status; }
+            if (ReferenceEquals(selected, target) && version == deploymentVersion && !DeploymentBusy) { ApplyDeploymentStatus(status); DeployStatus.Text = DeploymentMessage(status); }
         }
         catch (Exception ex)
         {
@@ -591,10 +600,11 @@ public partial class MainWindow : Window
             if (ReferenceEquals(selected, targetComputer) && version == deploymentVersion)
             {
                 ApplyDeploymentStatus(status);
-                DeployStatus.Text = action == "status" && status.StartsWith("Запущен", StringComparison.Ordinal) ? result + "\nСигнал пробуждения отправлен; ожидайте обмена с сервером." : result;
+                string message = DeploymentMessage(result);
+                DeployStatus.Text = action == "status" && status.StartsWith("Запущен", StringComparison.Ordinal) ? (message.Length == 0 ? "" : message + "\n") + "Сигнал пробуждения отправлен; ожидайте обмена с сервером." : message;
                 DeployProgress.IsIndeterminate = false;
                 DeployProgress.Value = 100;
-                DeployLog.AppendText(result + "\n");
+                if (message.Length > 0) DeployLog.AppendText(message + "\n");
             }
         }
         catch (Exception ex)
@@ -630,7 +640,7 @@ public partial class MainWindow : Window
         {
             if (!String.Equals(AppPaths.Resolve(DirectoryBox.Text), loadedDirectory, StringComparison.OrdinalIgnoreCase)) throw new IOException("Папка настроек изменилась. Обновите список компьютеров.");
             if (!Settings.TryParse(selected.Wire, out var settings)) throw new IOException("Настройки компьютера повреждены. Обновите список.");
-            long generation = SettingsRepository.Save(loadedDirectory, selected.Name, false, selected.Wire,
+            string revision = SettingsRepository.Save(loadedDirectory, selected.Name, false, selected.Wire,
                 settings.Fps.ToString("G29", CultureInfo.InvariantCulture),
                 (settings.Bitrate / 1000000m).ToString("G29", CultureInfo.InvariantCulture),
                 (settings.FragmentSeconds / 60m).ToString("G29", CultureInfo.InvariantCulture), enabled, settings.ScalePercent.ToString(CultureInfo.InvariantCulture));
@@ -640,7 +650,7 @@ public partial class MainWindow : Window
             pendingRecording = enabled;
             pendingRecordingUntil = DateTime.UtcNow.AddSeconds(45);
             UpdateDetails(selected);
-            DeployStatus.Text = (enabled ? "Запуск" : "Остановка") + $" записи запрошены, версия настроек {generation}. Клиент обычно получит её в течение 2 секунд при доступном сервере.";
+            DeployStatus.Text = (enabled ? "Запуск" : "Остановка") + $" записи запрошены, ID настроек {revision}. Клиент обычно получит их в течение 2 секунд при доступном сервере.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { DeployStatus.Text = "Не удалось изменить запись: " + ex.Message; }

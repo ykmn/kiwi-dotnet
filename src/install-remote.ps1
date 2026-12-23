@@ -77,7 +77,7 @@ try {
                 if ($value -eq -1 -or $value -eq 10) { break }
                 [void]$response.Append([char]$value)
             }
-            if ($value -ne 10 -or $response.ToString().TrimEnd("`r") -notmatch '^KIWI/1 SETTINGS [0-9]+ [0-9.]+ [0-9]+ [0-9]+ [01]( (100|[1-9][0-9]?))?$') {
+            if ($value -ne 10 -or $response.ToString().TrimEnd("`r") -notmatch '^KIWI/1 SETTINGS [0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12} [0-9.]+ [0-9]+ [0-9]+ [01]( (100|[1-9][0-9]?))?$') {
                 $reply = $response.ToString().TrimEnd("`r")
                 if (!$reply) { $reply = '(пустой ответ)' }
                 throw "Сервер ${hostName}:${port} не вернул настройки для $env:COMPUTERNAME. Ответ сервера: $reply. Проверьте файл $env:COMPUTERNAME.txt в папке настроек на вкладке «Компьютеры», запущенный сервер и его версию. Для масштаба менее 100% требуется обновлённый сервер."

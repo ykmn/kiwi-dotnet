@@ -12,6 +12,7 @@
     <Content Include="..\install-remote.ps1" Link="deployment\install-remote.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\manage-remote.ps1" Link="deployment\manage-remote.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="..\Settings.cs" Link="Settings.cs" />
+    <Compile Include="..\SettingsFiles.cs" Link="SettingsFiles.cs" />
     <Compile Include="..\server\StorageCleanup.cs" Link="StorageCleanup.cs" />
     <Compile Include="..\server\RetentionPolicy.cs" Link="RetentionPolicy.cs" />
   </ItemGroup>

@@ -239,7 +239,7 @@ internal static class Tray
             string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllText(temp, settings.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture) + (enabled ? " 1" : " 0"));
+                File.WriteAllText(temp, settings.Revision + (enabled ? " 1" : " 0"));
                 if (File.Exists(path)) File.Replace(temp, path, null); else File.Move(temp, path);
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }

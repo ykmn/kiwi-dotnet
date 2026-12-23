@@ -234,10 +234,7 @@ internal static class Program
             {
                 Settings received;
                 if (!Settings.TryParse(Exchange(host, port, "GET"), out received)) throw new IOException("Invalid server settings");
-                if (cached != null && (received.Generation < cached.Generation ||
-                    (received.Generation == cached.Generation && received.Wire != cached.Wire)))
-                    throw new IOException("Stale or conflicting settings generation");
-                if (cached == null || received.Wire != cached.Wire) Save(path, received);
+                if (Settings.IsUpdate(cached, received)) Save(path, received);
                 Console.WriteLine("SYNCED " + received.Wire);
             }
             catch (Exception ex)

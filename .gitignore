@@ -10,3 +10,4 @@ __pycache__/
 *.pyc
 artifacts/
 src/client/tools/ff*.*
+*.mkv

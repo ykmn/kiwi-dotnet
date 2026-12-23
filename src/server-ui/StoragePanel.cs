@@ -15,7 +15,7 @@ internal sealed class StoragePanel : UserControl
     private readonly TextBox days = new() { Text = "30", Width = 112, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock estimateSummary = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
     private readonly TextBlock result = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
-    private readonly Button clean = new() { Content = "Очистить сейчас", Margin = new Thickness(8, 0, 0, 0) };
+    private readonly Button clean = new() { Content = "Очистить сейчас" };
     private readonly CheckBox automatic = new() { Content = "Автоматическая очистка на сервере", Margin = new Thickness(0, 8, 0, 0) };
 
     public StoragePanel(string settingsDirectory, TextBox storagePathSource, FrameworkElement serverFields)
@@ -44,13 +44,13 @@ internal sealed class StoragePanel : UserControl
         panel.Children.Add(automatic);
         panel.Children.Add(estimateSummary);
         days.TextChanged += (_, _) => RefreshEstimate();
+        path.TextChanged += (_, _) => RefreshEstimate();
         Loaded += (_, _) => RefreshEstimate();
         IsVisibleChanged += (_, _) => { if (IsVisible) RefreshEstimate(); };
-        var actions = new StackPanel { Orientation = Orientation.Horizontal };
-        var estimate = new Button { Content = "Оценить" }; actions.Children.Add(estimate); actions.Children.Add(clean);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0) };
+        actions.Children.Add(clean);
         var save = new Button { Content = "Сохранить расписание", Margin = new Thickness(8, 0, 0, 0) }; actions.Children.Add(save); panel.Children.Add(actions);
         panel.Children.Add(result);
-        estimate.Click += (_, _) => Estimate();
         clean.Click += async (_, _) => await Clean();
         save.Click += (_, _) => SavePolicy();
         try
@@ -121,32 +121,21 @@ internal sealed class StoragePanel : UserControl
                 bitrate += settings.Bitrate;
             }
             decimal perDay = bitrate * 86400 / 8 / 1073741824m;
-            estimateSummary.Text = $"Оценка по ограничениям битрейта: \nКомпьютеров: {count}. Сумма ограничений: {bitrate / 1000000m:N2} Мбит/с. \nПри непрерывной записи ориентир — до {perDay:N1} ГиБ/сутки, за {retention} дн. — до {perDay * retention:N1} ГиБ. Фактический объём зависит от содержимого и накладных расходов." + (invalid > 0 ? $" Не учтены некорректные настройки: {invalid}." : "");
+            string summary = $"Оценка по ограничениям битрейта: \nКомпьютеров: {count}. Сумма ограничений: {bitrate / 1000000m:N2} Мбит/с. \nПри непрерывной записи ориентир — до {perDay:N1} ГиБ/сутки, за {retention} дн. — до {perDay * retention:N1} ГиБ." + (invalid > 0 ? $" Не учтены некорректные настройки: {invalid}." : "");
+            try
+            {
+                if (String.IsNullOrWhiteSpace(path.Text)) throw new ArgumentException("Выберите папку записей.");
+                string storage = AppPaths.Resolve(path.Text);
+                if (File.Exists(storage)) throw new ArgumentException("Путь указывает на файл.");
+                var drive = new DriveInfo(Path.GetPathRoot(storage));
+                summary += $"\nСейчас свободно на диске: {drive.AvailableFreeSpace / 1073741824m:N1} ГиБ.";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            { summary += "\nНе удалось определить свободное место: " + ex.Message; }
+            estimateSummary.Text = summary;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { estimateSummary.Text = "Не удалось рассчитать потребность: " + ex.Message; }
-    }
-
-    private void Estimate()
-    {
-        try
-        {
-            int retention = Days();
-            string storage = StoragePath();
-            decimal bytes = 0, fragments = 0;
-            int count = 0;
-            foreach (var entry in SettingsRepository.Load(settingsDirectory))
-            {
-                if (!Settings.TryParse(entry.Wire, out var s)) continue;
-                count++;
-                bytes += (decimal)s.Bitrate * 86400 * retention / 8;
-                fragments += (decimal)(86400 / s.FragmentSeconds) * retention;
-            }
-            var drive = new DriveInfo(Path.GetPathRoot(storage));
-            result.Text = $"Сейчас: \nКомпьютеров: {count}. \nПри непрерывной записи ориентир по ограничениям битрейта — до {bytes / 1073741824m:N1} ГиБ, около {fragments:N0} файлов. Фактический объём зависит от содержимого и накладных расходов.\n\nСейчас свободно на диске: {drive.AvailableFreeSpace / 1073741824m:N1} ГиБ.";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        { result.Text = "Не удалось оценить хранилище: " + ex.Message; }
     }
 
     private async Task Clean()

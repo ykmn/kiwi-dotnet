@@ -38,9 +38,11 @@ try {
         throw ("Status $expected not received. Agent output: " + (Get-Content -Raw (Join-Path $root 'out.txt')) + " Error: " + (Get-Content -Raw (Join-Path $root 'error.txt')))
     }
     Wait-Status '0'
-    Set-Content -LiteralPath (Join-Path $app 'recording-override.txt') -Value '1 1'
+    $revision = ((Get-Content -Raw -LiteralPath $cached).Trim() -split ' ')[2]
+    if ($revision -notmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') { throw 'Numeric cache was not replaced with UUID settings' }
+    Set-Content -LiteralPath (Join-Path $app 'recording-override.txt') -Value "$revision 1"
     Wait-Status '1'
-    Set-Content -LiteralPath (Join-Path $app 'recording-override.txt') -Value '1 0'
+    Set-Content -LiteralPath (Join-Path $app 'recording-override.txt') -Value "$revision 0"
     Wait-Status '0'
     $detail = Join-Path $settings ('.status\' + $env:COMPUTERNAME + '.detail')
     for ($i = 0; $i -lt 100 -and !(Test-Path -LiteralPath $detail); $i++) { Start-Sleep -Milliseconds 100 }

@@ -34,8 +34,7 @@ internal static class Agent
         try
         {
             string[] fields = File.ReadAllText(Path.Combine(baseDir, "recording-override.txt")).Trim().Split(' ');
-            long generation;
-            if (fields.Length == 2 && Int64.TryParse(fields[0], out generation) && generation == settings.Generation)
+            if (fields.Length == 2 && String.Equals(fields[0], settings.Revision, StringComparison.OrdinalIgnoreCase))
             {
                 if (fields[1] == "1") return true;
                 if (fields[1] == "0") return false;
@@ -66,7 +65,7 @@ internal static class Agent
         }
         string content = "time: " + DateTimeOffset.Now.ToString("o", System.Globalization.CultureInfo.InvariantCulture) + "\n" +
             "screen_size: " + ScreenSize() + "\n" +
-            "generation: " + settings.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" +
+            "generation: " + settings.Revision + "\n" +
             "recording_requested: " + (RecordingRequested(baseDir, settings) ? "1" : "0") + "\n" +
             "recording_active: " + (recordingActive ? "1" : "0") + "\n" +
             "queue_files: " + files.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" +
@@ -128,7 +127,11 @@ internal static class Agent
         string baseDir = Program.DataDirectory;
         string cachePath = Path.Combine(baseDir, "settings.txt");
         Settings settings = Program.Load(cachePath);
-        if (settings == null) throw new IOException("No valid cached settings");
+        if (settings == null)
+        {
+            if (!Settings.TryParse(Program.Exchange(host, port, "GET"), out settings)) throw new IOException("No valid UUID settings from server");
+            Program.Save(cachePath, settings);
+        }
         string queue = Path.Combine(baseDir, "buffer");
         Directory.CreateDirectory(queue);
         Recorder.Recover();
@@ -228,10 +231,7 @@ internal static class Agent
                     Settings received;
                     if (!Settings.TryParse(Program.Exchange(host, port, "GET"), out received))
                         throw new IOException("Invalid server settings");
-                    if (received.Generation < settings.Generation ||
-                        (received.Generation == settings.Generation && received.Wire != settings.Wire))
-                        throw new IOException("Stale or conflicting settings generation");
-                    if (received.Generation > settings.Generation)
+                    if (Settings.IsUpdate(settings, received))
                     {
                         Program.Save(cachePath, received);
                         settings = received;
@@ -275,7 +275,7 @@ internal static class Agent
                     if (recorder == null || !recorder.IsAlive)
                     {
                         lastError = "none";
-                        Settings snapshot = new Settings { Generation = settings.Generation, Wire = settings.Wire,
+                        Settings snapshot = new Settings { Revision = settings.Revision, Wire = settings.Wire,
                             Fps = settings.Fps, Bitrate = settings.Bitrate,
                             FragmentSeconds = settings.FragmentSeconds, ScalePercent = settings.ScalePercent, Recording = true };
                         running = snapshot;
