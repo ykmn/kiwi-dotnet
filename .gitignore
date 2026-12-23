@@ -9,4 +9,4 @@ src/client/Kiwi.Client.exe
 __pycache__/
 *.pyc
 artifacts/
-src/client/tools/ff*.exe
+src/client/tools/ff*.*
