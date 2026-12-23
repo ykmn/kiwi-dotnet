@@ -121,7 +121,7 @@ internal sealed class StoragePanel : UserControl
                 bitrate += settings.Bitrate;
             }
             decimal perDay = bitrate * 86400 / 8 / 1073741824m;
-            estimateSummary.Text = $"Компьютеров: {count}. Суммарный битрейт на сервере: {bitrate / 1000000m:N2} Мбит/с. \nПри непрерывной записи: ~{perDay:N1} ГиБ/сутки, за {retention} дн.: ~{perDay * retention:N1} ГиБ." + (invalid > 0 ? $" Не учтены некорректные настройки: {invalid}." : "");
+            estimateSummary.Text = $"Оценка по ограничениям битрейта: \nКомпьютеров: {count}. Сумма ограничений: {bitrate / 1000000m:N2} Мбит/с. \nПри непрерывной записи ориентир — до {perDay:N1} ГиБ/сутки, за {retention} дн. — до {perDay * retention:N1} ГиБ. Фактический объём зависит от содержимого и накладных расходов." + (invalid > 0 ? $" Не учтены некорректные настройки: {invalid}." : "");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { estimateSummary.Text = "Не удалось рассчитать потребность: " + ex.Message; }
@@ -143,7 +143,7 @@ internal sealed class StoragePanel : UserControl
                 fragments += (decimal)(86400 / s.FragmentSeconds) * retention;
             }
             var drive = new DriveInfo(Path.GetPathRoot(storage));
-            result.Text = $"Компьютеров: {count}. При непрерывной записи: ~{bytes / 1073741824m:N1} ГиБ, {fragments:N0} файлов.\nСейчас свободно на диске: {drive.AvailableFreeSpace / 1073741824m:N1} ГиБ.";
+            result.Text = $"Сейчас: \nКомпьютеров: {count}. \nПри непрерывной записи ориентир по ограничениям битрейта — до {bytes / 1073741824m:N1} ГиБ, около {fragments:N0} файлов. Фактический объём зависит от содержимого и накладных расходов.\n\nСейчас свободно на диске: {drive.AvailableFreeSpace / 1073741824m:N1} ГиБ.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { result.Text = "Не удалось оценить хранилище: " + ex.Message; }

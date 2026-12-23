@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private string loadedDirectory;
     private readonly HashSet<string> deployments = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> statusChecks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTime> confirmedStoppedClients = new(StringComparer.OrdinalIgnoreCase);
     private bool DeploymentBusy => selected != null && deployments.Contains(selected.Name);
     private bool serverBusy;
     private int serverDisplayedId;
@@ -65,6 +66,9 @@ public partial class MainWindow : Window
         {
             var status = SettingsRepository.ReadStatus(loadedDirectory, computer.Name, DateTime.UtcNow);
             computer.SetStatus(status.Connected, status.Recording);
+            if (status.Connected && confirmedStoppedClients.TryGetValue(computer.Name, out var stoppedAt) &&
+                File.GetLastWriteTimeUtc(Path.Combine(loadedDirectory, ".status", computer.Name + ".txt")) > stoppedAt)
+                confirmedStoppedClients.Remove(computer.Name);
         }
         if (selected != null) UpdateDetails(selected);
     }
@@ -190,10 +194,10 @@ public partial class MainWindow : Window
         EditorTitle.Text = "Новый компьютер";
         NameBox.IsReadOnly = false;
         NameBox.Text = "";
-        FpsBox.Text = "1";
+        FpsBox.Text = "5";
         BitrateBox.Text = "2";
         MinutesBox.Text = "10";
-        ScaleBox.Text = "100%";
+        ScaleBox.Text = "75%";
         RecordingBox.IsChecked = false;
         NameBox.Focus();
         StatusText.Text = "Укажите точное имя компьютера Windows.";
@@ -392,7 +396,9 @@ public partial class MainWindow : Window
                 string[] computers = SettingsRepository.Load(loadedDirectory).Select(entry => entry.Name).ToArray();
                 await ClientShutdown.StopAll(computers,
                     (computer, action) => RunDeployment("manage-remote.ps1", null, "-ComputerName", computer, "-TargetDirectory", target, "-Action", action),
-                    (computer, index, total) => ServerMessage.Text = $"Останавливаем клиент на {computer} ({index} из {total})…");
+                    (computer, action, index, total) => ServerMessage.Text = action == "status"
+                        ? $"Проверяем состояние клиента на {computer} ({index} из {total})…"
+                        : $"Останавливаем клиент на {computer} ({index} из {total})…", confirmedStoppedClients);
             }
             ServerMessage.Text = "Ожидаем завершения активных подключений и передачи записей.";
             await ServerController.Stop(DirectoryBox.Text.Trim());
@@ -450,6 +456,11 @@ public partial class MainWindow : Window
     {
         ResetDeploymentStatus();
         string[] lines = status.Trim().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        if (selected != null)
+        {
+            if (lines.FirstOrDefault() is "Установлен, остановлен" or "Не установлен") confirmedStoppedClients[selected.Name] = DateTime.UtcNow;
+            else confirmedStoppedClients.Remove(selected.Name);
+        }
         string versionLine = lines.FirstOrDefault(line => line.StartsWith("Версия: ", StringComparison.Ordinal));
         if (versionLine != null) ClientVersionStatus.Text = "Версия клиента: " + versionLine.Substring("Версия: ".Length);
         switch (lines.FirstOrDefault() ?? "")
@@ -487,6 +498,7 @@ public partial class MainWindow : Window
 
     private void DeployTarget_TextChanged(object sender, TextChangedEventArgs e)
     {
+        confirmedStoppedClients.Clear();
         deploymentVersion++;
         ResetDeploymentStatus();
         ClearDeploymentProgress();
@@ -535,6 +547,7 @@ public partial class MainWindow : Window
         if (selected == null || DeploymentBusy) return;
         var targetComputer = selected;
         string computer = targetComputer.Name;
+        if (action == "start") confirmedStoppedClients.Remove(computer);
         string target = DeployTarget.Text.Trim();
         if (String.IsNullOrWhiteSpace(target)) { DeployStatus.Text = "Укажите папку клиента."; return; }
         if (action == "uninstall" && MessageBox.Show(this, $"Удалить остановленный клиент с компьютера {computer}? Пользовательские данные сохранятся.", "Удаление клиента", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;

@@ -297,8 +297,9 @@ internal static class Agent
             }
             if (recorder != null && recorder.IsAlive)
             {
-                Recorder.StopRecording();
-                recorder.Join(30000);
+                // A stop can race with FFmpeg startup. Keep requesting it until the
+                // recorder has closed and published its final fragment.
+                do { Recorder.StopRecording(); } while (!recorder.Join(500));
             }
         }
         finally
@@ -308,10 +309,36 @@ internal static class Agent
             wakeEvent.Dispose();
             stopEvent.Dispose();
             uploadStop.Set();
-            uploader.Join(20000);
-            liveUploader.Join(20000);
-            limiter.Join(5000);
-            reporter.Join(6000);
+            uploader.Join();
+            liveUploader.Join();
+            limiter.Join();
+            reporter.Join();
+            // Do not exit until the server has acknowledged every final fragment.
+            // While the server is unavailable the process stays alive, so remote
+            // shutdown cannot incorrectly report success or stop the server.
+            while (true)
+            {
+                try
+                {
+                    if (NetworkRetry.IsSuspended)
+                    {
+                        NetworkRetry.Wake();
+                        Program.Exchange(host, port, "GET");
+                        NetworkRetry.SettingsSucceeded();
+                    }
+                    Recorder.Recover();
+                    Recorder.UploadPending(host, port, queue);
+                    if (Directory.GetFiles(queue, "*.raw").Length != 0 || Directory.GetFiles(queue, "*.done").Length != 0 || Directory.GetFiles(queue, "*.mkv").Length != 0)
+                        throw new IOException("Unfinished recordings remain in the buffer");
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex.Message;
+                    Console.Error.WriteLine("SHUTDOWN UPLOAD " + ex.Message);
+                    Thread.Sleep(1500);
+                }
+            }
             WriteStatus(baseDir, settings, false);
         }
     }

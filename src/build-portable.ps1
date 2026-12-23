@@ -120,6 +120,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Client compilation failed; package is incomple
 if ($LASTEXITCODE -ne 0) { throw 'Tray compilation failed; package is incomplete' }
 Remove-Item -LiteralPath $versionSource -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\VERSION') -Destination $destinationPath
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\CHANGELOG.md') -Destination $destinationPath
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'client\tools') -Destination $clientPath -Recurse
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'client\test-recording.ps1') -Destination $clientPath
 $deploymentPath = Join-Path $destinationPath 'deployment'

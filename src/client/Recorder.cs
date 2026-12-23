@@ -53,7 +53,7 @@ internal static class Recorder
         string filter = VideoFilter(settings, screen);
         string arguments = "-hide_banner -loglevel error -nostdin -n " + source + filter +
             " -frames:v " + frames +
-            " -an -c:v libx264 -preset ultrafast -pix_fmt yuv420p -b:v " + bitrate + " -maxrate " + bitrate +
+            " -an -c:v libx264 -preset veryfast -pix_fmt yuv420p -crf 25 -maxrate " + bitrate +
             " -bufsize " + bufferSize + " -f matroska \"" + output + "\"";
         var info = new ProcessStartInfo(ffmpeg, arguments);
         info.UseShellExecute = false;
@@ -222,11 +222,13 @@ internal static class Recorder
         string source = screen ? "-f gdigrab -framerate " + (settings.Fps < 1 ? "5" : fps) + " -draw_mouse 1 -i desktop" :
             (seconds == 0 || host != null ? "-re " : "") + "-f lavfi -i testsrc2=size=320x180:rate=" + fps;
         string filter = VideoFilter(settings, screen);
+        // Segments start at keyframes, so bound the interval by both 50 seconds and the segment duration.
+        string keyframeInterval = Math.Max(1, (int)Decimal.Ceiling(settings.Fps * Math.Min(50, grid))).ToString(CultureInfo.InvariantCulture);
         string arguments = "-hide_banner -loglevel error " + (seconds == 0 ? "" : "-nostdin ") + "-y " + source + filter +
             (seconds == 0 ? "" : " -frames:v " + frames) +
-            " -an -c:v libx264 -preset ultrafast" + (seconds == 0 || host != null ? " -tune zerolatency" : "") + " -pix_fmt yuv420p -b:v " + bitrate + " -maxrate " + bitrate +
+            " -an -c:v libx264 -preset veryfast" + (seconds == 0 || host != null ? " -tune zerolatency" : "") + " -pix_fmt yuv420p -crf 25 -maxrate " + bitrate +
             " -bufsize " + bufferSize +
-            " -g 1 -flush_packets 1 -f segment -segment_time " + grid.ToString(CultureInfo.InvariantCulture) +
+            " -g " + keyframeInterval + " -flush_packets 1 -f segment -segment_time " + grid.ToString(CultureInfo.InvariantCulture) +
             (seconds == 0 || host != null ? " -segment_atclocktime 1" : "") +
             " -segment_format matroska -segment_format_options live=1:cluster_time_limit=1000:flush_packets=1 \"" + pattern + "\"";
         var info = new ProcessStartInfo(ffmpeg, arguments);

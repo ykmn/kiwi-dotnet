@@ -81,17 +81,21 @@ try {
         }
         if ($action -eq 'uninstall') {
             if ($processes.Count -gt 0) { throw 'Сначала остановите клиент и дождитесь завершения всех его процессов.' }
-            $allowed = @('Kiwi.Client.exe','Kiwi.Tray.exe','kiwi-package.ps1','start.ps1','tools')
-            $unexpected = @(Get-ChildItem -LiteralPath $root -Force | Where-Object { $allowed -notcontains $_.Name -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })
-            $toolsDir = Join-Path $root 'tools'
-            if (Test-Path -LiteralPath $toolsDir) { $unexpected += @(Get-ChildItem -LiteralPath $toolsDir -Force | Where-Object { $_.Name -ne 'ffmpeg.exe' -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }) }
-            if ($unexpected.Count -gt 0) { throw 'В папке есть посторонние файлы или ссылки. Удаление отменено; проверьте папку вручную.' }
+            function Remove-ClientTree([string]$path) {
+                $item = Get-Item -LiteralPath $path -Force
+                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    if ($item.PSIsContainer) { [IO.Directory]::Delete($path, $false) } else { [IO.File]::Delete($path) }
+                } elseif ($item.PSIsContainer) {
+                    foreach ($child in @(Get-ChildItem -LiteralPath $path -Force)) { Remove-ClientTree $child.FullName }
+                    [IO.Directory]::Delete($path, $false)
+                } else { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
+            }
             Remove-ItemProperty -Path $run -Name 'KiwiAgent' -ErrorAction Stop
             if (@(Get-KiwiProcesses).Count -gt 0) {
                 New-ItemProperty -Path $run -Name 'KiwiAgent' -Value $registered -PropertyType String -Force | Out-Null
                 throw 'Клиент запустился во время удаления. Автозапуск восстановлен; остановите клиент и повторите операцию.'
             }
-            try { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Stop }
+            try { Remove-ClientTree $root }
             catch { throw "Автозапуск удалён, но папку удалить не удалось: $($_.Exception.Message)" }
             'Клиент удалён. Пользовательские данные и записи сохранены.'
             return

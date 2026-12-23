@@ -16,6 +16,8 @@ try {
     Set-Content -LiteralPath (Join-Path $source 'Kiwi.Client.exe') -Value 'client'
     Set-Content -LiteralPath (Join-Path $source 'Kiwi.Tray.exe') -Value 'tray'
     Set-Content -LiteralPath (Join-Path $source 'tools\ffmpeg.exe') -Value 'ffmpeg'
+    Set-Content -LiteralPath (Join-Path $source 'tools\ffprobe.exe') -Value 'ffprobe'
+    $global:kiwiToolCopies = 0
     $global:kiwiPackageTarget = $target
     $global:kiwiPackageCalls = 0
     $global:kiwiCorruptTransfer = $true
@@ -43,13 +45,21 @@ try {
         if ($global:kiwiPackageCalls -eq 2) {
             $stage = Join-Path $global:kiwiPackageTarget ('.kiwi-update-' + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path (Join-Path $stage 'tools') | Out-Null
-            return [pscustomobject]@{ Root = $global:kiwiPackageTarget; Stage = $stage; Upgrade = $global:kiwiUpgrade; PreviousAutostart = $global:kiwiRegistered }
+            $unchanged = @()
+            if ($global:kiwiUpgrade) {
+                foreach ($relative in @('tools\ffmpeg.exe', 'tools\ffprobe.exe')) {
+                    $path = Join-Path $global:kiwiPackageTarget $relative
+                    if ($ArgumentList[1][$relative] -and (Test-Path -LiteralPath $path) -and (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -eq $ArgumentList[1][$relative]) { $unchanged += $relative }
+                }
+            }
+            return [pscustomobject]@{ Root = $global:kiwiPackageTarget; Stage = $stage; Upgrade = $global:kiwiUpgrade; PreviousAutostart = $global:kiwiRegistered; UnchangedTools = $unchanged }
         }
         if ($ScriptBlock.ToString().Contains('KIWI_LEGACY_COPY')) { $global:kiwiLegacyChunks++ }
         & $ScriptBlock @ArgumentList
     }
     function Copy-Item {
         param($LiteralPath, $Destination, $ToSession)
+        if ([IO.Path]::GetFileName($Destination) -in @('ffmpeg.exe', 'ffprobe.exe')) { $global:kiwiToolCopies++ }
         Microsoft.PowerShell.Management\Copy-Item -LiteralPath $LiteralPath -Destination $Destination
         if ($global:kiwiCorruptTransfer -and [IO.Path]::GetFileName($Destination) -eq 'Kiwi.Tray.exe') { Add-Content -LiteralPath $Destination -Value 'changed during transfer' }
     }
@@ -127,9 +137,16 @@ try {
     if ((Get-Content -Raw (Join-Path $target 'Kiwi.Client.exe')).Trim() -ne 'client' -or $global:kiwiRegistered -ne $legacy) { throw 'Files or autostart changed before the client stopped' }
     $global:kiwiSignal = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, ('Global\KiwiAgentStop-' + $global:kiwiSessionId))
     $global:kiwiPackageCalls = 0
+    $copiesBeforeUpgrade = $global:kiwiToolCopies
     $result = & $installer @arguments
     if (!$global:kiwiStopped -or $result -notmatch 'Клиент обновлён' -or $global:kiwiPackageCalls -ne 3 -or (Get-Content -Raw (Join-Path $target 'Kiwi.Client.exe')).Trim() -ne 'client-updated') { throw 'Client was not stopped or repeated installation failed' }
+    if ($global:kiwiToolCopies -ne $copiesBeforeUpgrade) { throw 'Unchanged ffmpeg was copied during update' }
     $global:kiwiSignal.Dispose(); $global:kiwiSignal = $null
+    Set-Content -LiteralPath (Join-Path $source 'tools\ffprobe.exe') -Value 'ffprobE'
+    $global:kiwiPackageCalls = 0
+    $copiesBeforeUpgrade = $global:kiwiToolCopies
+    $result = & $installer @arguments
+    if ($global:kiwiToolCopies -ne $copiesBeforeUpgrade -or (Test-Path -LiteralPath (Join-Path $target 'tools\ffprobe.exe'))) { throw 'Unneeded ffprobe was copied' }
     if ($global:kiwiRegistered -notmatch '^".*Kiwi\.Tray\.exe" 127\.0\.0\.1 \d+$') { throw 'Updated autostart still launches PowerShell' }
     $global:kiwiSkipPreflight = $true; $global:kiwiRemoteVersion = 2; $global:kiwiPackageCalls = 0
     [IO.File]::WriteAllBytes((Join-Path $source 'Kiwi.Client.exe'), (New-Object byte[] 150000))

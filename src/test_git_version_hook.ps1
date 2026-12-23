@@ -10,6 +10,11 @@ try {
     & git -C $root config core.hooksPath .githooks
     & git -C $root config user.name 'Kiwi Test'
     & git -C $root config user.email 'kiwi-test@example.invalid'
+    function Stage-ChangeLog([string]$version) {
+        [IO.File]::AppendAllText((Join-Path $root 'CHANGELOG.md'), "## $version`n- Test change`n")
+        & git -C $root add CHANGELOG.md
+    }
+    Stage-ChangeLog '1.00.001'
     & git -C $root add VERSION .githooks/pre-commit scripts/advance-version.ps1
     & git -C $root commit -m initial --quiet
     if ($LASTEXITCODE -ne 0) { throw 'Initial commit failed' }
@@ -17,11 +22,17 @@ try {
     if ((Version) -ne '1.00.001') { throw 'Initial staged version changed' }
     [IO.File]::WriteAllText((Join-Path $root 'item.txt'), 'one')
     & git -C $root add item.txt
+    $ErrorActionPreference = 'Continue'
+    & git -C $root commit -m missing-changelog --quiet 2>$null
+    $ErrorActionPreference = 'Stop'
+    if ($LASTEXITCODE -eq 0 -or (Version) -ne '1.00.001') { throw 'Commit without a changelog was accepted' }
+    Stage-ChangeLog '1.00.002'
     & git -C $root commit -m second --quiet
     if ($LASTEXITCODE -ne 0 -or (Version) -ne '1.00.002') { throw 'Version was not included in the second commit' }
     if ((& git -C $root status --porcelain -- VERSION)) { throw 'VERSION left dirty' }
     [IO.File]::WriteAllText((Join-Path $root 'item.txt'), 'two')
     & git -C $root add item.txt
+    Stage-ChangeLog '1.00.003'
     [IO.File]::WriteAllText((Join-Path $root '.githooks\commit-msg'), "#!/bin/sh`nexit 1`n", [Text.Encoding]::ASCII)
     $ErrorActionPreference = 'Continue'
     & git -C $root commit -m rejected --quiet 2>$null
@@ -35,6 +46,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $root 'VERSION'), "2.03.004`n", [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $root 'item.txt'), 'four')
     & git -C $root add item.txt
+    Stage-ChangeLog '2.03.004'
     $ErrorActionPreference = 'Continue'
     & git -C $root commit -m unstaged --quiet 2>$null
     $ErrorActionPreference = 'Stop'

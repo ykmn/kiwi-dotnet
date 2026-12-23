@@ -14,14 +14,22 @@ $ErrorActionPreference = 'Continue'
 $ErrorActionPreference = 'Stop'
 $hasCommitted = $LASTEXITCODE -eq 0
 $committed = if ($hasCommitted) { (& git show 'HEAD:VERSION' | Out-String).Trim() } else { '' }
+if (!$hasCommitted -or $staged -ne $committed) { $next = $staged }
+else {
+    $debug++
+    if ($debug -gt 999) { $debug = 0; $minor++ }
+    if ($minor -gt 99) { $minor = 0; $major++ }
+    $next = '{0}.{1:00}.{2:000}' -f $major, $minor, $debug
+}
+& git diff --cached --quiet -- CHANGELOG.md
+if ($LASTEXITCODE -eq 0) { throw "Stage CHANGELOG.md with the changes for version $next before committing." }
+if ($LASTEXITCODE -ne 1) { throw 'Could not check staged CHANGELOG.md.' }
+$changelog = & git show ':CHANGELOG.md'
+if ($LASTEXITCODE -ne 0 -or !($changelog -match ('^##\s+\[?' + [regex]::Escape($next) + '(\]|\s|$)'))) { throw "Staged CHANGELOG.md must contain a heading for version $next." }
 if (!$hasCommitted -or $staged -ne $committed) {
     Write-Output "Using staged version: $staged"
     exit 0
 }
-$debug++
-if ($debug -gt 999) { $debug = 0; $minor++ }
-if ($minor -gt 99) { $minor = 0; $major++ }
-$next = '{0}.{1:00}.{2:000}' -f $major, $minor, $debug
 [IO.File]::WriteAllText($path, $next + "`n", [Text.Encoding]::ASCII)
 & git add -- VERSION
 if ($LASTEXITCODE -ne 0) { throw 'Could not stage VERSION.' }

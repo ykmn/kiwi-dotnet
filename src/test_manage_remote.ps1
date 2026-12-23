@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:TEMP ('kiwi-manage-check-' + [guid]::NewGuid().ToString('N'))
+$outside = $root + '-outside'
 New-Item -ItemType Directory -Path $root | Out-Null
 try {
     New-Item -ItemType Directory -Path (Join-Path $root 'tools') | Out-Null
@@ -49,9 +50,18 @@ try {
     catch { if ($_.Exception.Message -notmatch 'Test-WSMan' -or $_.Exception.Message -notmatch 'Enable-PSRemoting' -or $_.Exception.Message -notmatch 'ACCESS_DENIED') { throw } }
     $global:kiwiTestConnectionFailure = $false
     $global:kiwiTestProcesses = @()
+    Set-Content -LiteralPath (Join-Path $root 'extra.txt') -Value 'extra'
+    Set-Content -LiteralPath (Join-Path $root 'tools\ffprobe.exe') -Value 'old tool'
+    New-Item -ItemType Directory -Path (Join-Path $root 'extra-dir') | Out-Null
+    Set-Content -LiteralPath (Join-Path $root 'extra-dir\nested.txt') -Value 'extra'
+    New-Item -ItemType Directory -Path $outside | Out-Null
+    Set-Content -LiteralPath (Join-Path $outside 'keep.txt') -Value 'keep'
+    New-Item -ItemType Junction -Path (Join-Path $root 'link') -Target $outside | Out-Null
     $result = & $manager @arguments -Action uninstall
     if ($global:kiwiTestRegistryValue -or (Test-Path -LiteralPath $root) -or $result -notmatch 'Клиент удалён') { throw 'Uninstall did not remove autostart and client files' }
+    if (!(Test-Path -LiteralPath (Join-Path $outside 'keep.txt'))) { throw 'Uninstall followed a link outside the client directory' }
     Write-Output 'PASS: legacy and direct autostart, safe uninstall and WinRM instructions (WinRM and processes mocked)'
 } finally {
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+    if (Test-Path -LiteralPath $outside) { Remove-Item -LiteralPath $outside -Recurse -Force }
 }

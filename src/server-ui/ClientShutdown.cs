@@ -4,20 +4,23 @@ namespace Kiwi.Server.UI;
 
 internal static class ClientShutdown
 {
-    public static async Task StopAll(IEnumerable<string> computers, Func<string, string, Task<string>> remote, Action<string, int, int> progress)
+    public static async Task StopAll(IEnumerable<string> computers, Func<string, string, Task<string>> remote, Action<string, string, int, int> progress, IDictionary<string, DateTime> confirmedStopped)
     {
         string[] names = computers.ToArray();
         var failures = new List<string>();
         for (int i = 0; i < names.Length; i++)
         {
             string computer = names[i];
-            progress?.Invoke(computer, i + 1, names.Length);
+            if (confirmedStopped != null && confirmedStopped.ContainsKey(computer)) continue;
             try
             {
+                progress?.Invoke(computer, "status", i + 1, names.Length);
                 string status = (await remote(computer, "status")).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
-                if (status == "Не установлен" || status == "Установлен, остановлен") continue;
+                if (status == "Не установлен" || status == "Установлен, остановлен") { if (confirmedStopped != null) confirmedStopped[computer] = DateTime.UtcNow; continue; }
                 if (status != "Запущен") throw new IOException(status);
+                progress?.Invoke(computer, "stop", i + 1, names.Length);
                 await remote(computer, "stop");
+                if (confirmedStopped != null) confirmedStopped[computer] = DateTime.UtcNow;
             }
             catch (Exception ex) { failures.Add(computer + ": " + ex.Message); }
         }

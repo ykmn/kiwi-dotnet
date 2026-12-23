@@ -86,8 +86,8 @@ try {
         } finally { $client.Close() }
     }
     Send-Progress 35 'Проверка прав, системы и папки на хосте.'
-    $prepared = Invoke-Command -Session $session -ArgumentList $TargetDirectory -ScriptBlock {
-        param($targetDirectory)
+    $prepared = Invoke-Command -Session $session -ArgumentList $TargetDirectory, $hashes -ScriptBlock {
+        param($targetDirectory, $expectedHashes)
         $ErrorActionPreference = 'Stop'
         $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
         if (!(New-Object Security.Principal.WindowsPrincipal($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'На хосте требуется сеанс с правами администратора.' }
@@ -131,7 +131,19 @@ try {
         }
         $stage = Join-Path $root ('.kiwi-update-' + [guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory((Join-Path $stage 'tools'))
-        New-Object PSObject -Property @{ Root = $root; Stage = $stage; Upgrade = $upgrade; PreviousAutostart = $existing }
+        $unchanged = @()
+        if ($upgrade) {
+            foreach ($relative in @('tools\ffmpeg.exe')) {
+                $path = Join-Path $root $relative
+                if (!$expectedHashes[$relative] -or !(Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+                if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Файл $relative является ссылкой; обновление отменено." }
+                $hasher = [Security.Cryptography.SHA256]::Create()
+                $file = [IO.File]::OpenRead($path)
+                try { $hash = [BitConverter]::ToString($hasher.ComputeHash($file)).Replace('-', '') } finally { $file.Close(); $hasher.Clear() }
+                if ($hash -eq $expectedHashes[$relative]) { $unchanged += $relative }
+            }
+        }
+        New-Object PSObject -Property @{ Root = $root; Stage = $stage; Upgrade = $upgrade; PreviousAutostart = $existing; UnchangedTools = $unchanged }
     }
     $installedRoot = $prepared.Root
     $stageRoot = $prepared.Stage
@@ -141,22 +153,27 @@ try {
     Send-Progress 52 'Копирование приложения для трея.'
     if ($remotePSVersion -lt 5) { Copy-LegacyFile $session (Join-Path $source 'Kiwi.Tray.exe') (Join-Path $stageRoot 'Kiwi.Tray.exe') 52 59 }
     else { Copy-Item -LiteralPath (Join-Path $source 'Kiwi.Tray.exe') -Destination (Join-Path $stageRoot 'Kiwi.Tray.exe') -ToSession $session }
-    Send-Progress 60 'Копирование FFmpeg; это может занять несколько минут.'
-    if ($remotePSVersion -lt 5) { Copy-LegacyFile $session (Join-Path $source 'tools\ffmpeg.exe') (Join-Path $stageRoot 'tools\ffmpeg.exe') 60 79 }
-    else { Copy-Item -LiteralPath (Join-Path $source 'tools\ffmpeg.exe') -Destination (Join-Path $stageRoot 'tools\ffmpeg.exe') -ToSession $session }
+    foreach ($relative in @('tools\ffmpeg.exe')) {
+        if (!$hashes[$relative]) { continue }
+        if (@($prepared.UnchangedTools) -contains $relative) { Send-Progress 70 "Файл $relative не изменился; копирование пропущено."; continue }
+        Send-Progress 60 "Копирование $relative; это может занять несколько минут."
+        if ($remotePSVersion -lt 5) { Copy-LegacyFile $session (Join-Path $source $relative) (Join-Path $stageRoot $relative) 60 79 }
+        else { Copy-Item -LiteralPath (Join-Path $source $relative) -Destination (Join-Path $stageRoot $relative) -ToSession $session }
+    }
     Send-Progress 80 'Проверка файлов и FFmpeg; при обновлении ожидается штатная остановка клиента.'
-    Invoke-Command -Session $session -ArgumentList $installedRoot, $stageRoot, $ServerHost, $ServerPort, $hashes, $prepared.Upgrade, $prepared.PreviousAutostart -ScriptBlock {
-        param($root, $stage, $hostName, $port, $expectedHashes, $upgrade, $previousAutostart)
+    Invoke-Command -Session $session -ArgumentList $installedRoot, $stageRoot, $ServerHost, $ServerPort, $hashes, $prepared.Upgrade, $prepared.PreviousAutostart, $prepared.UnchangedTools -ScriptBlock {
+        param($root, $stage, $hostName, $port, $expectedHashes, $upgrade, $previousAutostart, $unchangedTools)
         $ErrorActionPreference = 'Stop'
         function Get-TargetHash([string]$path) {
             $hasher = [Security.Cryptography.SHA256]::Create()
             $file = [IO.File]::OpenRead($path)
             try { [BitConverter]::ToString($hasher.ComputeHash($file)).Replace('-', '') } finally { $file.Close(); $hasher.Clear() }
         }
-        foreach ($relative in @('Kiwi.Client.exe', 'Kiwi.Tray.exe', 'tools\ffmpeg.exe')) {
-            if (!$expectedHashes[$relative] -or $expectedHashes[$relative] -ne (Get-TargetHash (Join-Path $stage $relative))) { throw "Файл пакета изменился при передаче: $relative" }
+        foreach ($relative in $expectedHashes.Keys) {
+            $path = if (@($unchangedTools) -contains $relative) { Join-Path $root $relative } else { Join-Path $stage $relative }
+            if (!$expectedHashes[$relative] -or $expectedHashes[$relative] -ne (Get-TargetHash $path)) { throw "Файл пакета изменился при передаче: $relative" }
         }
-        $ffmpeg = Join-Path $stage 'tools\ffmpeg.exe'
+        $ffmpeg = if (@($unchangedTools) -contains 'tools\ffmpeg.exe') { Join-Path $root 'tools\ffmpeg.exe' } else { Join-Path $stage 'tools\ffmpeg.exe' }
         $devices = (& $ffmpeg -hide_banner -devices 2>&1 | Out-String)
         if ($LASTEXITCODE -ne 0 -or $devices -notmatch '\bgdigrab\b') { throw 'FFmpeg не запускается на хосте или не поддерживает gdigrab.' }
         $encoders = (& $ffmpeg -hide_banner -encoders 2>&1 | Out-String)
@@ -191,12 +208,14 @@ try {
                 if (@(Get-ClientProcesses).Count -gt 0) { throw 'Клиент запустился во время обновления; повторите операцию.' }
             }
             $index = 0
-            foreach ($relative in @('Kiwi.Client.exe', 'Kiwi.Tray.exe', 'tools\ffmpeg.exe')) {
+            foreach ($relative in $expectedHashes.Keys) {
+                if (@($unchangedTools) -contains $relative) { continue }
                 $from = Join-Path $stage $relative
                 $to = Join-Path $root $relative
                 $backup = Join-Path $stage ('backup-' + $index)
-                if ($upgrade) { [IO.File]::Replace($from, $to, $backup) } else { [IO.File]::Move($from, $to) }
-                [void]$changed.Add((New-Object PSObject -Property @{ Destination = $to; Backup = $backup }))
+                $existed = Test-Path -LiteralPath $to -PathType Leaf
+                if ($existed) { [IO.File]::Replace($from, $to, $backup) } else { [IO.File]::Move($from, $to) }
+                [void]$changed.Add((New-Object PSObject -Property @{ Destination = $to; Backup = if ($existed) { $backup } else { $null } }))
                 $index++
             }
             $command = '"' + $tray + '" ' + $hostName + ' ' + $port
@@ -206,7 +225,7 @@ try {
             $rollbackErrors = @()
             for ($i = $changed.Count - 1; $i -ge 0; $i--) {
                 try {
-                    if ($upgrade) { [IO.File]::Replace($changed[$i].Backup, $changed[$i].Destination, (Join-Path $stage ('rollback-' + $i))) }
+                    if ($changed[$i].Backup) { [IO.File]::Replace($changed[$i].Backup, $changed[$i].Destination, (Join-Path $stage ('rollback-' + $i))) }
                     elseif (Test-Path -LiteralPath $changed[$i].Destination) { [IO.File]::Delete($changed[$i].Destination) }
                 } catch { $rollbackErrors += $_.Exception.Message }
             }

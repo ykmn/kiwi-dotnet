@@ -34,16 +34,20 @@ internal static class Program
             application.InitializeComponent();
             var stopAll = typeof(MainWindow).Assembly.GetType("Kiwi.Server.UI.ClientShutdown").GetMethod("StopAll");
             var clientCalls = new List<string>();
+            var clientProgress = new List<string>();
             Task<string> Remote(string name, string action)
             {
                 clientCalls.Add(name + ":" + action);
                 if (name == "B" && action == "stop") throw new IOException("нет связи");
                 return Task.FromResult(action == "stop" ? "Клиент остановлен." : name == "C" ? "Не установлен" : name == "C" ? "Не установлен" : name == "D" ? "Установлен, остановлен\nВерсия: 1.02.003" : "Запущен");
             }
-            var shutdownTask = (Task)stopAll.Invoke(null, new object[] { new[] { "A", "B", "C", "D" }, (Func<string, string, Task<string>>)Remote, null });
+            var stoppedClients = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase) { ["E"] = DateTime.UtcNow };
+            var shutdownTask = (Task)stopAll.Invoke(null, new object[] { new[] { "A", "B", "C", "D", "E" }, (Func<string, string, Task<string>>)Remote, (Action<string, string, int, int>)((name, action, _, _) => clientProgress.Add(name + ":" + action)), stoppedClients });
             try { shutdownTask.GetAwaiter().GetResult(); throw new Exception("Client shutdown failure was ignored"); }
             catch (IOException ex) { if (!ex.Message.Contains("B") || !ex.Message.Contains("Сервер оставлен работающим")) throw; }
             if (!clientCalls.SequenceEqual(new[] { "A:status", "A:stop", "B:status", "B:stop", "C:status", "D:status" })) throw new Exception("Client shutdown did not check each computer");
+            if (!clientProgress.SequenceEqual(clientCalls)) throw new Exception("Client shutdown progress does not match actual actions");
+            if (!stoppedClients.ContainsKey("A") || !stoppedClients.ContainsKey("D") || stoppedClients.ContainsKey("B")) throw new Exception("Client shutdown cache is incorrect");
             var window = new MainWindow();
             var storageSource = (TextBox)typeof(MainWindow).GetField("storagePathSource", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
             T Control<T>(string name) where T : class => (T)window.FindName(name);
@@ -52,7 +56,9 @@ internal static class Program
             Control<TextBox>("DirectoryBox").Text = root;
             Invoke("Refresh_Click");
             Invoke("Add_Click");
+            if (Control<ComboBox>("FpsBox").Text != "5" || Control<ComboBox>("BitrateBox").Text != "2" || Control<ComboBox>("ScaleBox").Text != "75%") throw new Exception("New computer recording defaults are incorrect");
             Control<TextBox>("NameBox").Text = "TEST-PC";
+            Control<ComboBox>("ScaleBox").Text = "100%";
             Control<ComboBox>("FpsBox").Text = "1,5";
             if (!Control<TextBlock>("HourlySize").Text.Contains("900 МБ")) throw new Exception("Default hourly bitrate estimate is incorrect");
             Control<ComboBox>("BitrateBox").SelectedIndex = 0;

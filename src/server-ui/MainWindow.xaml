@@ -149,9 +149,9 @@
                             <ComboBox x:Name="FpsBox" Grid.Row="1" Grid.Column="1" Width="112" MinHeight="32" HorizontalAlignment="Left" Margin="0,0,0,8" IsEditable="True" IsTextSearchEnabled="False">
                                 <ComboBoxItem Content="1"/><ComboBoxItem Content="2"/><ComboBoxItem Content="4"/><ComboBoxItem Content="5"/><ComboBoxItem Content="10"/><ComboBoxItem Content="15"/><ComboBoxItem Content="20"/><ComboBoxItem Content="25"/><ComboBoxItem Content="30"/><ComboBoxItem Content="60"/>
                             </ComboBox>
-                            <TextBlock Grid.Row="2" Text="Битрейт, Mbps:" VerticalAlignment="Center" Margin="0,0,12,8"/>
+                            <TextBlock Grid.Row="2" Text="Макс. битрейт, Mbps:" VerticalAlignment="Center" Margin="0,0,12,8"/>
                             <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
-                            <ComboBox x:Name="BitrateBox" Width="260" MinHeight="32" HorizontalAlignment="Left" IsEditable="True" IsTextSearchEnabled="False" ToolTip="Ориентир для H.264 до 60 кадр/с; качество зависит от содержимого.">
+                            <ComboBox x:Name="BitrateBox" Width="260" MinHeight="32" HorizontalAlignment="Left" IsEditable="True" IsTextSearchEnabled="False" ToolTip="Ограничение битрейта H.264 при CRF 25. При низком ограничении качество может ухудшиться.">
                                 <ComboBoxItem Content="0.256 — 256 Кбит/с"/>
                                 <ComboBoxItem Content="0.512 — 512 Кбит/с"/>
                                 <ComboBoxItem Content="1.024 — 1024 Кбит/с"/>
@@ -162,7 +162,7 @@
                                 <ComboBoxItem Content="12 — 12 Мбит/с"/>
                                 <ComboBoxItem Content="17 — 17 Мбит/с"/>
                             </ComboBox>
-                            <TextBlock x:Name="HourlySize" Text="{Binding Text, ElementName=BitrateBox, Converter={StaticResource HourlySizeConverter}}" VerticalAlignment="Center" Margin="12,0,0,0" ToolTip="Оценка по битрейту без учёта накладных расходов контейнера; фактический размер может отличаться."/>
+                            <TextBlock x:Name="HourlySize" Text="{Binding Text, ElementName=BitrateBox, Converter={StaticResource HourlySizeConverter}}" VerticalAlignment="Center" Margin="12,0,0,0" ToolTip="Ориентир по ограничению битрейта без накладных расходов контейнера. Фактический размер зависит от содержимого и может отличаться."/>
                             </StackPanel>
                             <TextBlock Grid.Row="3" Text="Длина фрагмента, мин.:" VerticalAlignment="Center" Margin="0,0,12,8"/>
                             <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
@@ -177,8 +177,8 @@
                             <TextBlock Grid.Row="5" Text="Основной экран:" Margin="0,0,12,8"/>
                             <TextBlock x:Name="ScreenSizeText" Grid.Row="5" Grid.Column="1" Text="Недоступен" Margin="0,0,0,8"/>
                             <CheckBox x:Name="RecordingBox" Grid.Row="6" Grid.Column="1" Content="Запись включена" Margin="0,0,0,12"/>
-                            <TextBlock Grid.Row="7" Grid.ColumnSpan="2" Text="После сохранения клиент обычно получает настройки в течение 2 секунд, если сервер доступен. Остановка текущей записи может занять до 30 секунд. Для масштаба менее 100% обновите клиент. Длительность должна делить сутки без остатка." TextWrapping="Wrap" MaxWidth="450" HorizontalAlignment="Left" Opacity="0.8" Margin="0,0,0,12"/>
-                            <Button Grid.Row="8" Grid.Column="1" Style="{StaticResource IconCommand}" Content="&#xE74E;" Click="Save_Click" HorizontalAlignment="Left" ToolTip="Сохранить настройки клиента" AutomationProperties.Name="Сохранить настройки клиента"/>
+                            <TextBlock Grid.Row="7" Grid.ColumnSpan="2" Text="После сохранения настроек клиент обычно получает обновление параметров в течение 2 секунд, если сервер доступен. Остановка текущей записи может занять до 30 секунд. Длительность фрагмента должна делить сутки без остатка." TextWrapping="Wrap" MaxWidth="450" HorizontalAlignment="Left" Opacity="0.8" Margin="0,0,0,12"/>
+                            <Button Grid.Row="8" Grid.Column="1" Content="Сохранить настройки" Click="Save_Click" HorizontalAlignment="Left" ToolTip="Сохранить настройки клиента" AutomationProperties.Name="Сохранить настройки клиента"/>
                         </Grid>
                     </ScrollViewer>
                       </TabItem>
