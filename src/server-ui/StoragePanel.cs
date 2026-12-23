@@ -12,7 +12,7 @@ internal sealed class StoragePanel : UserControl
     private readonly string settingsDirectory;
     public string SettingsDirectory => settingsDirectory;
     private readonly TextBox path = new();
-    private readonly TextBox days = new() { Text = "30", Width = 70, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TextBox days = new() { Text = "30", Width = 112, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock estimateSummary = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
     private readonly TextBlock result = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
     private readonly Button clean = new() { Content = "Очистить сейчас", Margin = new Thickness(8, 0, 0, 0) };
@@ -38,6 +38,7 @@ internal sealed class StoragePanel : UserControl
             if (String.IsNullOrWhiteSpace(path.Text)) return;
             SaveStoragePath();
         };
+        panel.Children.Add(new TextBlock { Text = "Эта папка используется сервером для записи, оценки и очистки. Чтобы изменить её, остановите сервер. Сервер, запущенный вне интерфейса, использует путь, указанный при его запуске.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
         panel.Children.Add(new TextBlock { Text = "Срок хранения, дней (включая сегодня):" });
         panel.Children.Add(days);
         panel.Children.Add(automatic);
@@ -45,7 +46,6 @@ internal sealed class StoragePanel : UserControl
         days.TextChanged += (_, _) => RefreshEstimate();
         Loaded += (_, _) => RefreshEstimate();
         IsVisibleChanged += (_, _) => { if (IsVisible) RefreshEstimate(); };
-        panel.Children.Add(new TextBlock { Text = "Эта папка используется сервером для записи, оценки и очистки. Чтобы изменить её, остановите сервер. Сервер, запущенный вне интерфейса, использует путь, указанный при его запуске.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         var estimate = new Button { Content = "Оценить" }; actions.Children.Add(estimate); actions.Children.Add(clean);
         var save = new Button { Content = "Сохранить расписание", Margin = new Thickness(8, 0, 0, 0) }; actions.Children.Add(save); panel.Children.Add(actions);
@@ -121,7 +121,7 @@ internal sealed class StoragePanel : UserControl
                 bitrate += settings.Bitrate;
             }
             decimal perDay = bitrate * 86400 / 8 / 1073741824m;
-            estimateSummary.Text = $"Все компьютеры: {count}; суммарный битрейт: {bitrate / 1000000m:N2} Мбит/с. При непрерывной записи: {perDay:N1} ГиБ/сутки, за {retention} дн.: {perDay * retention:N1} ГиБ. Накладные расходы и резерв не учтены." + (invalid > 0 ? $" Не учтены некорректные настройки: {invalid}." : "");
+            estimateSummary.Text = $"Компьютеров: {count}. Суммарный битрейт на сервере: {bitrate / 1000000m:N2} Мбит/с. \nПри непрерывной записи: ~{perDay:N1} ГиБ/сутки, за {retention} дн.: ~{perDay * retention:N1} ГиБ." + (invalid > 0 ? $" Не учтены некорректные настройки: {invalid}." : "");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { estimateSummary.Text = "Не удалось рассчитать потребность: " + ex.Message; }
@@ -143,7 +143,7 @@ internal sealed class StoragePanel : UserControl
                 fragments += (decimal)(86400 / s.FragmentSeconds) * retention;
             }
             var drive = new DriveInfo(Path.GetPathRoot(storage));
-            result.Text = $"Компьютеров: {count}. Оценка при непрерывной записи: {bytes / 1073741824m:N1} ГиБ, {fragments:N0} фрагментов.\nСвободно на диске: {drive.AvailableFreeSpace / 1073741824m:N1} ГиБ. Накладные расходы и резерв не учтены.";
+            result.Text = $"Компьютеров: {count}. При непрерывной записи: ~{bytes / 1073741824m:N1} ГиБ, {fragments:N0} файлов.\nСейчас свободно на диске: {drive.AvailableFreeSpace / 1073741824m:N1} ГиБ.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { result.Text = "Не удалось оценить хранилище: " + ex.Message; }

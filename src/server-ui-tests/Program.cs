@@ -295,7 +295,7 @@ internal static class Program
             if (storageSource.Text != root || storagePath.Text != root) throw new Exception("Saved storage path was not restored consistently");
             storageType.GetMethod("Estimate", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(storagePanel, null);
             var storageResult = (TextBlock)storageType.GetField("result", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(storagePanel);
-            if (!storageResult.Text.Contains("Компьютеров: 1") || !storageResult.Text.Contains("Свободно на диске:")) throw new Exception("Storage estimate failed");
+            if (!storageResult.Text.Contains("Компьютеров: 1") || !storageResult.Text.Contains("свободно на диске:", StringComparison.OrdinalIgnoreCase)) throw new Exception("Storage estimate failed");
             string newStorage = Path.Combine(root, "new-storage", "recordings");
             storagePath.Text = newStorage;
             storageType.GetMethod("Estimate", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(storagePanel, null);
