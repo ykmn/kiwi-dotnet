@@ -354,6 +354,12 @@ internal static class Program
             File.WriteAllText(detailPath, savedDetail);
             if (!Control<TextBlock>("DetailsText").Text.Contains("4096 байт") || !Control<TextBlock>("DetailsText").Text.Contains("ID настроек: 2")) throw new Exception("Detailed agent status was not displayed");
             if (Status("ConnectionText") != "Агент на связи" || Status("RecordingText") != "Запись идёт") throw new Exception("Fresh status was not displayed");
+            var applyDeploymentStatus = typeof(MainWindow).GetMethod("ApplyDeploymentStatus", BindingFlags.Instance | BindingFlags.NonPublic);
+            applyDeploymentStatus.Invoke(window, new object[] { "Установлен, остановлен" });
+            if (Status("RecordingText") != "Состояние записи неизвестно") throw new Exception("Stopped client retained its old recording status");
+            File.SetLastWriteTimeUtc(statusPath, DateTime.UtcNow.AddSeconds(1));
+            RefreshIndicators();
+            if (Status("RecordingText") != "Запись идёт") throw new Exception("New heartbeat after stopping was ignored");
             object selected = Control<ListBox>("ComputerList").SelectedItem;
             if (!Equals(selected.GetType().GetProperty("ConnectionBrush").GetValue(selected), Brushes.DeepSkyBlue) ||
                 !Equals(selected.GetType().GetProperty("RecordingBrush").GetValue(selected), Brushes.ForestGreen) ||

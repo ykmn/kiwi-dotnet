@@ -9,7 +9,7 @@ $sources = @('client\Program.cs', 'client\Recorder.cs', 'client\Upload.cs', 'cli
 & $compiler /nologo /target:exe /platform:x64 ("/out:" + (Join-Path $app 'Kiwi.Client.exe')) $sources
 if ($LASTEXITCODE -ne 0) { throw 'Client compilation failed' }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'client\tools\ffmpeg.exe') -Destination $tools
-Set-Content -LiteralPath (Join-Path $app 'settings.txt') -Value 'KIWI/1 SETTINGS 1 1 200000 30 1'
+Set-Content -LiteralPath (Join-Path $app 'settings.txt') -Value 'KIWI/1 SETTINGS 00000000-0000-0000-0000-000000000001 1 200000 30 1'
 $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $probe.Start(); $port = $probe.LocalEndpoint.Port; $probe.Stop()
 $dll = Join-Path $PSScriptRoot 'server\bin\Debug\net10.0\Kiwi.Server.dll'

@@ -16,6 +16,7 @@ internal sealed class RetrySchedule
     private bool suspended;
     private bool wakePending;
     private bool wakeInFlight;
+    private bool expediteAfterProbe;
     private bool shutdown;
 
     public bool IsSuspended(long now)
@@ -47,20 +48,21 @@ internal sealed class RetrySchedule
         long elapsed = now - failureStart;
         nextAttempt = now + (shutdown ? 15000 : elapsed < 10000 ? 1000 : elapsed < 310000 ? 15000 : 1800000);
         probing = false;
+        if (expediteAfterProbe) { nextAttempt = now; expediteAfterProbe = false; }
     }
 
-    public void Succeeded() { failureStart = -1; nextAttempt = 0; probing = false; suspended = false; wakePending = false; wakeInFlight = false; }
+    public void Succeeded() { failureStart = -1; nextAttempt = 0; probing = false; suspended = false; wakePending = false; wakeInFlight = false; expediteAfterProbe = false; }
     public bool WakeInFlight { get { return wakeInFlight; } }
     public void Wake(long now)
     {
-        if (shutdown && !probing) nextAttempt = now;
-        else if (IsSuspended(now) && !probing) wakePending = true;
+        if (IsSuspended(now)) { if (!probing) wakePending = true; }
+        else if (failureStart >= 0) { if (probing) expediteAfterProbe = true; else nextAttempt = now; }
     }
     public void BeginShutdown(long now)
     {
         shutdown = true;
         suspended = false;
-        wakePending = wakeInFlight = probing = false;
+        wakePending = wakeInFlight = probing = expediteAfterProbe = false;
         nextAttempt = now;
     }
     public int Delay(long now)
@@ -100,17 +102,9 @@ internal static class NetworkRetry
     public static void Connect(TcpClient client, string host, int port, bool settingsProbe = false)
     {
         lock (Gate) { if (enabled && !Schedule.TryBegin(Now, settingsProbe)) throw new RetryDeferredException(); }
-        try
-        {
-            var pending = client.BeginConnect(host, port, null, null);
-            using (pending.AsyncWaitHandle)
-                if (!pending.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(5))) throw new IOException("Connection timed out");
-            client.EndConnect(pending);
-        }
-        catch (Exception)
-        {
-            lock (Gate) { if (enabled) Schedule.Failed(Now); }
-            throw;
-        }
+        var pending = client.BeginConnect(host, port, null, null);
+        using (pending.AsyncWaitHandle)
+            if (!pending.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(5))) throw new IOException("Connection timed out");
+        client.EndConnect(pending);
     }
 }

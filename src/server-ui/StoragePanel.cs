@@ -121,7 +121,7 @@ internal sealed class StoragePanel : UserControl
                 bitrate += settings.Bitrate;
             }
             decimal perDay = bitrate * 86400 / 8 / 1073741824m;
-            string summary = $"Оценка по ограничениям битрейта: \nКомпьютеров: {count}. Сумма ограничений: {bitrate / 1000000m:N2} Мбит/с. \nПри непрерывной записи ориентир — до {perDay:N1} ГиБ/сутки, за {retention} дн. — до {perDay * retention:N1} ГиБ." + (invalid > 0 ? $" Не учтены некорректные настройки: {invalid}." : "");
+            string summary = $"Оценка по среднему битрейту: \nКомпьютеров: {count}. Суммарный битрейт: {bitrate / 1000000m:N2} Мбит/с. \nПри непрерывной записи: до {perDay:N1} ГиБ/сутки, за {retention} дн. — до {perDay * retention:N1} ГиБ." + (invalid > 0 ? $" Не учтены некорректные настройки: {invalid}." : "");
             try
             {
                 if (String.IsNullOrWhiteSpace(path.Text)) throw new ArgumentException("Выберите папку записей.");

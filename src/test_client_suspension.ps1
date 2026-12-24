@@ -21,7 +21,7 @@ internal static class SuspensionTest {
     private static int Main(string[] args) {
         string data = args[0];
         Environment.SetEnvironmentVariable("KIWI_DATA_DIR", data);
-        File.WriteAllText(Path.Combine(data, "settings.txt"), "KIWI/1 SETTINGS 1 1 200000 600 1\n");
+        File.WriteAllText(Path.Combine(data, "settings.txt"), "KIWI/1 SETTINGS 00000000-0000-0000-0000-000000000001 1 200000 600 1\n");
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -39,8 +39,15 @@ internal static class SuspensionTest {
                             byte[] buffer = new byte[65536];
                             while (remaining > 0) { int read = stream.Read(buffer, 0, Math.Min(buffer.Length, remaining)); if (read == 0) break; remaining -= read; }
                         }
+                        if (request.StartsWith("KIWI/1 PUT2 ")) {
+                            string[] fields = request.Split(' '); long remaining = Int64.Parse(fields[4]);
+                            byte[] buffer = new byte[65536];
+                            while (remaining > 0) { int read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining)); if (read == 0) break; remaining -= read; }
+                            if (healthy && remaining == 0) { byte[] stored = Encoding.ASCII.GetBytes("KIWI/1 STORED " + fields[3] + " " + fields[5] + "\n"); stream.Write(stored, 0, stored.Length); }
+                            continue;
+                        }
                         if (healthy) {
-                            string reply = request.StartsWith("KIWI/1 GET ") ? "KIWI/1 SETTINGS 1 1 200000 600 1\n" :
+                            string reply = request.StartsWith("KIWI/1 GET ") ? "KIWI/1 SETTINGS 00000000-0000-0000-0000-000000000001 1 200000 600 1\n" :
                                 request.StartsWith("KIWI/1 LIVE ") ? "KIWI/1 FINAL\n" : "KIWI/1 OK\n";
                             byte[] bytes = Encoding.ASCII.GetBytes(reply); stream.Write(bytes, 0, bytes.Length);
                         }
@@ -57,9 +64,16 @@ internal static class SuspensionTest {
             if (failure != null) throw failure;
             healthy = false;
             WaitFor(() => NetworkRetry.IsOffline, "outage was not detected");
+            NetworkRetry.AdvanceForTesting(310000);
+            Thread.Sleep(1500);
+            healthy = true;
+            using (var wake = EventWaitHandle.OpenExisting(@"Global\KiwiAgentWake-" + System.Diagnostics.Process.GetCurrentProcess().SessionId)) wake.Set();
+            WaitFor(() => !NetworkRetry.IsOffline && Recorder.IsRecording, "manual wake did not recover from ordinary backoff");
+            healthy = false;
+            WaitFor(() => NetworkRetry.IsOffline, "second outage was not detected");
             NetworkRetry.AdvanceForTesting(10800001);
             WaitFor(() => NetworkRetry.IsSuspended && !Recorder.IsRecording, "recording was not suspended after three hours");
-            File.WriteAllText(Path.Combine(data, "recording-override.txt"), "1 0");
+            File.WriteAllText(Path.Combine(data, "recording-override.txt"), "00000000-0000-0000-0000-000000000001 0");
             int offlineAttempts = attempts;
             Thread.Sleep(2200);
             if (attempts != offlineAttempts) throw new Exception("connection attempted while suspended");

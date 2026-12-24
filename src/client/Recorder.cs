@@ -228,9 +228,9 @@ internal static class Recorder
             (seconds == 0 ? "" : " -frames:v " + frames) +
             " -an -c:v libx264 -preset veryfast" + (seconds == 0 || host != null ? " -tune zerolatency" : "") + " -pix_fmt yuv420p -crf 25 -maxrate " + bitrate +
             " -bufsize " + bufferSize +
-            " -g " + keyframeInterval + " -flush_packets 1 -f segment -segment_time " + grid.ToString(CultureInfo.InvariantCulture) +
+            " -g " + keyframeInterval + " -flush_packets 1 -f segment -reset_timestamps 1 -segment_time " + grid.ToString(CultureInfo.InvariantCulture) +
             (seconds == 0 || host != null ? " -segment_atclocktime 1" : "") +
-            " -segment_format matroska -segment_format_options live=1:cluster_time_limit=1000:flush_packets=1 \"" + pattern + "\"";
+            " -segment_format matroska -segment_format_options cluster_time_limit=1000:flush_packets=1 \"" + pattern + "\"";
         var info = new ProcessStartInfo(ffmpeg, arguments);
         info.UseShellExecute = false;
         info.CreateNoWindow = true;

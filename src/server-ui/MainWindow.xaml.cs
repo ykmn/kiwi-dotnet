@@ -65,10 +65,11 @@ public partial class MainWindow : Window
         foreach (var computer in computers)
         {
             var status = SettingsRepository.ReadStatus(loadedDirectory, computer.Name, DateTime.UtcNow);
-            computer.SetStatus(status.Connected, status.Recording);
             if (status.Connected && confirmedStoppedClients.TryGetValue(computer.Name, out var stoppedAt) &&
                 File.GetLastWriteTimeUtc(Path.Combine(loadedDirectory, ".status", computer.Name + ".txt")) > stoppedAt)
                 confirmedStoppedClients.Remove(computer.Name);
+            if (confirmedStoppedClients.ContainsKey(computer.Name)) computer.SetStatus(false, false);
+            else computer.SetStatus(status.Connected, status.Recording);
         }
         if (selected != null) UpdateDetails(selected);
     }
@@ -461,6 +462,7 @@ public partial class MainWindow : Window
         {
             if (lines.FirstOrDefault() is "Установлен, остановлен" or "Не установлен") confirmedStoppedClients[selected.Name] = DateTime.UtcNow;
             else confirmedStoppedClients.Remove(selected.Name);
+            RefreshIndicators();
         }
         string versionLine = lines.FirstOrDefault(line => line.StartsWith("Версия: ", StringComparison.Ordinal));
         string version = versionLine != null ? versionLine.Substring("Версия: ".Length) : "Установлен";

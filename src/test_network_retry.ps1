@@ -21,6 +21,16 @@ internal static class RetryTest {
         retry.Failed(25000);
         Assert(retry.TryBegin(310000), "five minute boundary");
         retry.Failed(310000);
+        var manual = new RetrySchedule();
+        manual.Failed(0);
+        manual.Failed(310000);
+        manual.Wake(310001);
+        Assert(manual.TryBegin(310001), "manual wake did not bypass backoff");
+        manual.Wake(310002);
+        manual.Failed(310003);
+        Assert(manual.TryBegin(310003), "wake during a probe was lost");
+        manual.Failed(310003);
+        Assert(!manual.TryBegin(310004), "failed wake caused repeated immediate retries");
         Assert(!retry.TryBegin(2109999) && retry.TryBegin(2110000), "30 minute interval");
         var shuttingDown = new RetrySchedule();
         shuttingDown.Failed(0);

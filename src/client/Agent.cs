@@ -56,11 +56,16 @@ internal static class Agent
             DateTime now = DateTime.UtcNow;
             foreach (string path in Directory.GetFiles(queue, "*.mkv"))
             {
-                FileInfo info = new FileInfo(path);
-                files++;
-                bytes += info.Length;
-                double age = (now - info.LastWriteTimeUtc).TotalSeconds;
-                if (oldest < age) oldest = age;
+                try
+                {
+                    FileInfo info = new FileInfo(path);
+                    long length = info.Length;
+                    files++;
+                    bytes += length;
+                    double age = (now - info.LastWriteTimeUtc).TotalSeconds;
+                    if (oldest < age) oldest = age;
+                }
+                catch (FileNotFoundException) { }
             }
         }
         string content = "time: " + DateTimeOffset.Now.ToString("o", System.Globalization.CultureInfo.InvariantCulture) + "\n" +
@@ -293,17 +298,18 @@ internal static class Agent
                         recorder.Start();
                     }
                 }
-                WriteStatus(baseDir, settings, recorder != null && recorder.IsAlive);
-            }
-            if (recorder != null && recorder.IsAlive)
-            {
-                // A stop can race with FFmpeg startup. Keep requesting it until the
-                // recorder has closed and published its final fragment.
-                do { Recorder.StopRecording(); } while (!recorder.Join(500));
+                try { WriteStatus(baseDir, settings, recorder != null && recorder.IsAlive); }
+                catch (IOException ex) { lastError = ex.Message; Console.Error.WriteLine("STATUS FILE " + ex.Message); }
+                catch (UnauthorizedAccessException ex) { lastError = ex.Message; Console.Error.WriteLine("STATUS FILE " + ex.Message); }
             }
         }
         finally
         {
+            if (recorder != null && recorder.IsAlive)
+            {
+                // Stop even when the main loop fails, before waiting for the queue to drain.
+                do { Recorder.StopRecording(); } while (!recorder.Join(500));
+            }
             uploadStop.Set();
             uploader.Join();
             liveUploader.Join();
