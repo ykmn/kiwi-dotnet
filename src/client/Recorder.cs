@@ -87,6 +87,15 @@ internal static class Recorder
         TransferPending(host, port, queue);
     }
 
+    private static void Quarantine(string original, string reason)
+    {
+        string directory = Path.Combine(Path.GetDirectoryName(original), "quarantine");
+        Directory.CreateDirectory(directory);
+        string target = Path.Combine(directory, Path.GetFileName(original) + "." + Guid.NewGuid().ToString("N"));
+        File.Move(original, target);
+        Console.Error.WriteLine("QUARANTINED " + target + ": " + reason);
+    }
+
     public static void Recover()
     {
         string app = AppDomain.CurrentDomain.BaseDirectory;
@@ -104,10 +113,17 @@ internal static class Recorder
             int dash = id.LastIndexOf('-');
             int previousDash = dash < 0 ? -1 : id.LastIndexOf('-', dash - 1);
             if (previousDash < 0 || dash - previousDash != 25 || id.Length - dash - 1 != 6)
-                throw new IOException("Invalid recovery filename: " + original);
+            {
+                Quarantine(original, "Invalid recovery filename");
+                continue;
+            }
             string stableId = id.Substring(previousDash + 1, 24) + id.Substring(dash + 1) + "00";
             Guid recoveredId;
-            if (!Guid.TryParseExact(stableId, "N", out recoveredId)) throw new IOException("Invalid recovery filename: " + original);
+            if (!Guid.TryParseExact(stableId, "N", out recoveredId))
+            {
+                Quarantine(original, "Invalid recovery filename");
+                continue;
+            }
             string final = FragmentPath(queue, id.Substring(0, previousDash + 1), recoveredId.ToString("N"), original);
             if (File.Exists(final)) { File.Delete(original); continue; }
             string repair = original + ".repair";
@@ -127,8 +143,12 @@ internal static class Recorder
                     exit = process.ExitCode;
                 }
             }
-            if (exit != 0) throw new IOException("Cannot recover " + original);
-            if (!File.Exists(repair) || new FileInfo(repair).Length == 0) throw new IOException("Empty recovery: " + original);
+            if (exit != 0 || !File.Exists(repair) || new FileInfo(repair).Length == 0)
+            {
+                if (File.Exists(repair)) File.Delete(repair);
+                Quarantine(original, exit != 0 ? "FFmpeg could not recover fragment" : "Empty recovery");
+                continue;
+            }
             File.Move(repair, final);
             File.Delete(original);
             Console.WriteLine("RECOVERED " + final);

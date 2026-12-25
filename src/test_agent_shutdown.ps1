@@ -13,6 +13,10 @@ try {
     $wire = 'KIWI/1 SETTINGS 12345678-1234-4abc-8123-123456789abc 5 2000000 120 1'
     Set-Content (Join-Path $settings ($env:COMPUTERNAME + '.txt')) $wire
     Set-Content (Join-Path $app 'settings.txt') $wire
+    $queue = Join-Path $app 'buffer'
+    New-Item -ItemType Directory -Path $queue | Out-Null
+    $badFragment = Join-Path $queue 'screen-123456789012345678901234-000000.raw'
+    [IO.File]::WriteAllText($badFragment, 'damaged fragment')
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     $listener.Start(); $port = $listener.LocalEndpoint.Port; $listener.Stop()
     $dll = Join-Path $PSScriptRoot 'server\bin\Debug\net10.0\Kiwi.Server.dll'
@@ -25,11 +29,10 @@ try {
     }
     $server = Start-TestServer; Wait-TestServer
     $agent = Start-Process $client -ArgumentList @('agent', '127.0.0.1', $port, 'synthetic') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $root 'out.txt') -RedirectStandardError (Join-Path $root 'err.txt')
-    $queue = Join-Path $app 'buffer'
     $seen = $false
     for ($i = 0; $i -lt 150; $i++) {
         if ($agent.HasExited) { throw 'Agent exited before recording' }
-        if ((Test-Path $queue) -and @(Get-ChildItem $queue -Filter '*.raw' | Where-Object Length -gt 0).Count) { $seen = $true; break }
+        if ((Test-Path $queue) -and @(Get-ChildItem $queue -Filter '*.raw' | Where-Object { $_.FullName -ne $badFragment -and $_.Length -gt 0 }).Count) { $seen = $true; break }
         Start-Sleep -Milliseconds 100
     }
     if (!$seen) { throw 'Recording did not start' }
@@ -38,7 +41,7 @@ try {
     $stop = [Threading.EventWaitHandle]::OpenExisting(('Global\KiwiAgentStop-' + $agent.SessionId))
     try { [void]$stop.Set() } finally { $stop.Dispose() }
     Start-Sleep -Seconds 5
-    if ($agent.HasExited) { throw 'Agent exited without server confirmation' }
+    if ($agent.HasExited) { throw ('Agent exited without server confirmation: ' + (Get-Content -Raw (Join-Path $root 'err.txt'))) }
     $stop = [Threading.EventWaitHandle]::OpenExisting(('Global\KiwiAgentStop-' + $agent.SessionId))
     try { [void]$stop.Set() } finally { $stop.Dispose() }
     $server = Start-TestServer; Wait-TestServer
@@ -47,6 +50,8 @@ try {
     if (!$agent.WaitForExit(60000)) { throw ('Agent did not finish: ' + (Get-Content -Raw (Join-Path $root 'err.txt'))) }
     if ($agent.ExitCode -ne 0) { throw 'Agent stop failed' }
     if (@(Get-ChildItem $queue -File | Where-Object Extension -in '.raw','.done','.mkv').Count) { throw 'Recordings remain in client buffer' }
+    $quarantined = @(Get-ChildItem (Join-Path $queue 'quarantine') -File)
+    if ($quarantined.Count -ne 1 -or [IO.File]::ReadAllText($quarantined[0].FullName) -ne 'damaged fragment') { throw 'Damaged fragment was not preserved' }
     $videos = @(Get-ChildItem $store -Filter '*.mkv' -Recurse)
     if (!$videos.Count -or @(Get-ChildItem $store -Filter '*.live.part' -Recurse).Count) { throw 'Final recording was not delivered' }
     foreach ($video in $videos) {
